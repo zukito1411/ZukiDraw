@@ -1,10 +1,13 @@
 import {SHAPES} from './model.js';
+import {brushProfile} from './brushes.js';
+import {paintFill, traceFill} from './fill.js';
 
 const shapeNames = new Set(SHAPES);
 export const isShape = brush => shapeNames.has(brush);
 
-function widthOf(stroke, pressure) {
-  return stroke.size * (0.28 + 0.72 * pressure);
+function widthOf(stroke, profile, pressure) {
+  return profile.pressureCurve ? stroke.size * (0.16 + 0.84 * pressure ** profile.pressureCurve) :
+    stroke.size * (0.28 + 0.72 * pressure);
 }
 
 function dot(context, x, y, radius) {
@@ -19,15 +22,23 @@ function noise(seed) {
   return ((bits ^ (bits >>> 16)) >>> 0) / 4294967296;
 }
 
-function stamp(context, stroke, x, y, radius, seed) {
-  if (stroke.brush === 'marker') {
-    context.globalAlpha = stroke.opacity * 0.28;
+function stamp(context, stroke, profile, x, y, radius, seed, angle) {
+  if (profile.engine === 'nib' || profile.engine === 'highlight') {
+    context.globalAlpha = stroke.opacity * profile.strength;
+    if (profile.engine === 'highlight') {
+      context.save();
+      context.translate(x, y);
+      context.rotate(profile.angle);
+      context.fillRect(-radius, -radius * profile.ratio, radius * 2, radius * profile.ratio * 2);
+      context.restore();
+      return;
+    }
     context.beginPath();
-    context.ellipse(x, y, radius, radius * 0.38, -0.55, 0, 2 * Math.PI);
+    context.ellipse(x, y, radius, radius * profile.ratio, profile.angle, 0, 2 * Math.PI);
     context.fill();
     return;
   }
-  if (stroke.brush === 'pencil') {
+  if (profile.engine === 'graphite') {
     context.globalAlpha = stroke.opacity * 0.19;
     dot(context, x, y, radius * 0.44);
     const specks = Math.min(25, 6 + Math.ceil(radius * 0.26));
@@ -38,13 +49,45 @@ function stamp(context, stroke, x, y, radius, seed) {
     }
     return;
   }
-  const wash = stroke.brush === 'wash';
+  if (profile.engine === 'grain' || profile.engine === 'scatter') {
+    const scatter = profile.engine === 'scatter';
+    const chalk = profile.id === 'chalk';
+    const dots = scatter ? Math.min(30, Math.max(9, Math.round(radius * 0.58))) : profile.grains;
+    const spread = scatter ? 1 : profile.spread;
+    context.globalAlpha = stroke.opacity * profile.strength;
+    if (profile.id === 'pastel') dot(context, x, y, radius * 0.45);
+    for (let index = 0; index < dots; index++) {
+      const bearing = 2 * Math.PI * noise(seed + 3 * index);
+      const distance = radius * spread * Math.sqrt(noise(seed + 3 * index + 1));
+      const grain = Math.max(0.38, radius * (scatter ? 0.11 : 0.18) * (0.28 + noise(seed + 3 * index + 2)));
+      const cx = x + distance * Math.cos(bearing);
+      const cy = y + distance * Math.sin(bearing);
+      if (chalk) context.fillRect(cx - grain, cy - grain * 0.65, grain * 2, grain * 1.25);
+      else dot(context, cx, cy, grain);
+    }
+    return;
+  }
+  if (profile.engine === 'bristle') {
+    context.save();
+    context.translate(x, y);
+    context.rotate(angle);
+    context.globalAlpha = stroke.opacity * profile.strength;
+    if (profile.id === 'gouache') context.fillRect(-radius * 0.48, -radius * 0.6, radius, radius * 1.2);
+    for (let index = 0; index < profile.bristles; index++) {
+      const yOffset = radius * (index * 2 / (profile.bristles - 1) - 1);
+      const length = radius * (0.28 + noise(seed + index) * 1.08);
+      context.fillRect(-length / 2, yOffset, length, Math.max(0.6, radius * 0.12));
+    }
+    context.restore();
+    return;
+  }
+  const wash = profile.soft === 'wash';
   const gradient = context.createRadialGradient(x, y, 0, x, y, radius);
   gradient.addColorStop(0, stroke.color + (wash ? '73' : '88'));
   gradient.addColorStop(wash ? 0.71 : 0.46, stroke.color + (wash ? '31' : '23'));
   gradient.addColorStop(1, stroke.color + '00');
   context.fillStyle = gradient;
-  context.globalAlpha = stroke.opacity * (wash ? 0.32 : 0.24);
+  context.globalAlpha = stroke.opacity * (profile.erase ? 0.56 : wash ? 0.32 : 0.24);
   dot(context, x, y, radius);
 }
 
@@ -63,20 +106,26 @@ function paintShape(context, stroke) {
     context.lineTo(endX, endY);
   } else if (stroke.brush === 'rectangle') {
     context.rect(Math.min(x, endX), Math.min(y, endY), Math.abs(endX - x), Math.abs(endY - y));
+  } else if (stroke.brush === 'triangle') {
+    context.moveTo((x + endX) / 2, y);
+    context.lineTo(endX, endY);
+    context.lineTo(x, endY);
+    context.closePath();
   } else {
     context.ellipse((x + endX) / 2, (y + endY) / 2, Math.abs(endX - x) / 2, Math.abs(endY - y) / 2, 0, 0, 2 * Math.PI);
   }
-  context.stroke();
+  if (stroke.filled && stroke.brush !== 'line' && x !== endX && y !== endY) context.fill();
+  else context.stroke();
 }
 
-function paintPoint(context, stroke, index) {
+function paintPoint(context, stroke, profile, index) {
   const [x, y, pressure] = stroke.points[index];
   const [lastX, lastY, lastPressure] = stroke.points[Math.max(0, index - 1)];
-  const radius = Math.max(0.45, widthOf(stroke, pressure) / 2);
-  if (stroke.brush === 'ink' || stroke.brush === 'eraser') {
+  const radius = Math.max(0.45, widthOf(stroke, profile, pressure) / 2);
+  if (profile.engine === 'round') {
     if (!index) dot(context, x, y, radius);
     else {
-      context.lineWidth = widthOf(stroke, (pressure + lastPressure) / 2);
+      context.lineWidth = widthOf(stroke, profile, (pressure + lastPressure) / 2);
       context.beginPath();
       context.moveTo(lastX, lastY);
       context.lineTo(x, y);
@@ -86,26 +135,51 @@ function paintPoint(context, stroke, index) {
   }
 
   const distance = Math.hypot(x - lastX, y - lastY);
-  const spacing = Math.max(stroke.brush === 'pencil' ? 1.15 : 2, radius * 0.33);
+  const spacing = Math.max(profile.engine === 'graphite' ? 1.15 : 2, radius * 0.33) * (stroke.spacing || 1);
   const steps = Math.max(1, Math.ceil(distance / spacing));
+  const angle = Math.atan2(y - lastY, x - lastX);
   for (let step = 1; step <= steps; step++) {
     const fraction = step / steps;
     const seed = stroke.seed + Math.imul(index, 747796405) + Math.imul(step, 2891336453);
-    stamp(context, stroke, lastX + (x - lastX) * fraction, lastY + (y - lastY) * fraction, radius, seed);
+    stamp(context, stroke, profile, lastX + (x - lastX) * fraction, lastY + (y - lastY) * fraction, radius, seed, angle);
   }
 }
 
 export function paintStroke(context, stroke, start = 0) {
+  const profile = brushProfile(stroke.brush);
+  const shape = isShape(stroke.brush);
+  if (!profile && !shape) return;
   context.save();
-  context.globalCompositeOperation = stroke.brush === 'eraser' ? 'destination-out' : 'source-over';
+  context.globalCompositeOperation = profile?.erase ? 'destination-out' : 'source-over';
   context.globalAlpha = stroke.opacity;
   context.strokeStyle = stroke.color;
   context.fillStyle = stroke.color;
   context.lineCap = 'round';
   context.lineJoin = 'round';
-  if (isShape(stroke.brush)) paintShape(context, stroke);
-  else for (let index = start; index < stroke.points.length; index++) paintPoint(context, stroke, index);
+  const path = () => {
+    if (shape) paintShape(context, stroke);
+    else for (let index = start; index < stroke.points.length; index++) paintPoint(context, stroke, profile, index);
+  };
+  path();
+  const mirror = stroke.mirror;
+  if (mirror) {
+    const reflect = (horizontal, vertical) => {
+      context.save();
+      context.translate(horizontal ? 2 * mirror.x : 0, vertical ? 2 * mirror.y : 0);
+      context.scale(horizontal ? -1 : 1, vertical ? -1 : 1);
+      path();
+      context.restore();
+    };
+    if (mirror.x != null) reflect(true, false);
+    if (mirror.y != null) reflect(false, true);
+    if (mirror.x != null && mirror.y != null) reflect(true, true);
+  }
   context.restore();
+}
+
+function paintMark(context, mark) {
+  if (mark.kind === 'fill') paintFill(context, mark);
+  else paintStroke(context, mark);
 }
 
 function newCanvas(width, height) {
@@ -142,17 +216,51 @@ function composite(canvas, layerCanvas, opacity) {
   context.globalAlpha = 1;
 }
 
+function pngBlob(png) {
+  if (typeof Uint8Array.fromBase64 === 'function') return new Blob([Uint8Array.fromBase64(png)], {type: 'image/png'});
+  const binary = atob(png);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+  return new Blob([bytes], {type: 'image/png'});
+}
+
+function decodeRaster(raster, options, region) {
+  const blob = pngBlob(raster.png);
+  return region ? createImageBitmap(blob, 0, 0, region.width, region.height, options) : createImageBitmap(blob, options);
+}
+
+function rasterExtent(raster, project) {
+  return {width: Math.min(raster.width, project.width), height: Math.min(raster.height, project.height)};
+}
+
+export async function validateArtworkRasters(project) {
+  const options = {resizeWidth: 1, resizeHeight: 1};
+  for (const layer of project.layers) {
+    if (!layer.raster) continue;
+    const image = await decodeRaster(layer.raster, options);
+    image.close();
+  }
+}
+
+function drawLayerRaster(context, image, region) {
+  if (image) context.drawImage(image, 0, 0, region.width, region.height);
+}
+
 // The editor shows a bounded-resolution composite. The stroke data stays at the
 // document's original dimensions, so full-size exports have their own render pass.
 export class Surface {
-  constructor(canvas) {
+  constructor(canvas, invalidate = () => {}) {
     this.canvas = canvas;
+    this.invalidate = invalidate;
     this.cache = new Map();
+    this.images = new Map();
     this.live = null;
   }
 
   reset() {
     this.cache.clear();
+    for (const entry of this.images.values()) entry.image?.close();
+    this.images.clear();
     this.live = null;
     this.sizeKey = '';
     this.canvas.width = this.canvas.height = 1;
@@ -171,6 +279,46 @@ export class Surface {
     for (const id of this.cache.keys()) {
       if (!ids.has(id)) this.cache.delete(id);
     }
+    const rasters = new Set(project.layers.map(layer => layer.raster));
+    for (const [raster, entry] of this.images) {
+      if (!rasters.has(raster)) {
+        entry.image?.close();
+        this.images.delete(raster);
+      }
+    }
+  }
+
+  rasterEntry(project, raster) {
+    if (this.images.has(raster)) return this.images.get(raster);
+    const entry = {image: null};
+    this.images.set(raster, entry);
+    const region = rasterExtent(raster, project);
+    const options = {
+      resizeWidth: Math.max(1, Math.round(region.width * this.canvas.width / project.width)),
+      resizeHeight: Math.max(1, Math.round(region.height * this.canvas.height / project.height)),
+      resizeQuality: 'high'
+    };
+    entry.ready = decodeRaster(raster, options, region).then(image => {
+      if (this.images.get(raster) !== entry) {
+        image.close();
+        return;
+      }
+      entry.image = image;
+      this.live = null;
+      this.invalidate();
+    }).catch(error => {
+      entry.error = error;
+      if (this.images.get(raster) === entry) this.invalidate(error);
+    });
+    return entry;
+  }
+
+  async ready(project) {
+    this.sync(project);
+    const entries = project.layers.filter(layer => layer.raster && layer.visible)
+      .map(layer => this.rasterEntry(project, layer.raster));
+    await Promise.all(entries.map(entry => entry.ready));
+    if (entries.some(entry => entry.error)) throw new Error('A merged layer could not be opened.');
   }
 
   layerBitmap(project, layer) {
@@ -179,13 +327,18 @@ export class Surface {
       entry = {canvas: newCanvas(this.canvas.width, this.canvas.height), strokes: []};
       this.cache.set(layer.id, entry);
     }
-    if (entry.strokes !== layer.strokes) {
-      const appended = entry.strokes.length < layer.strokes.length &&
+    const image = layer.raster ? this.rasterEntry(project, layer.raster).image : null;
+    if (entry.strokes !== layer.strokes || entry.image !== image) {
+      const appended = entry.image === image && entry.strokes.length < layer.strokes.length &&
         entry.strokes.every((stroke, index) => stroke === layer.strokes[index]);
       const strokes = appended ? layer.strokes.slice(entry.strokes.length) : layer.strokes;
       if (!appended) clear(entry.canvas);
-      inDocumentSpace(entry.canvas, project, context => strokes.forEach(stroke => paintStroke(context, stroke)));
+      inDocumentSpace(entry.canvas, project, context => {
+        if (!appended && image) drawLayerRaster(context, image, rasterExtent(layer.raster, project));
+        strokes.forEach(mark => paintMark(context, mark));
+      });
       entry.strokes = layer.strokes;
+      entry.image = image;
     }
     return entry.canvas;
   }
@@ -233,20 +386,64 @@ export function canvasBlob(canvas, mime, quality) {
   }, mime, quality));
 }
 
-export function renderArtwork(project, mime, transparent, quality) {
+async function compositeArtwork(project, transparent, layers = project.layers) {
   const output = newCanvas(project.width, project.height);
   const layerCanvas = newCanvas(project.width, project.height);
   try {
-    fillPaper(output, project, transparent && mime !== 'image/jpeg');
-    for (const layer of project.layers) {
-      if (!layer.visible || layer.opacity === 0 || !layer.strokes.length) continue;
+    fillPaper(output, project, transparent);
+    for (const layer of layers) {
+      if (!layer.visible || layer.opacity === 0 || (!layer.raster && !layer.strokes.length)) continue;
       clear(layerCanvas);
       const context = layerCanvas.getContext('2d');
-      layer.strokes.forEach(stroke => paintStroke(context, stroke));
+      if (layer.raster) {
+        const region = rasterExtent(layer.raster, project);
+        const image = await decodeRaster(layer.raster, undefined, region);
+        try { drawLayerRaster(context, image, region); }
+        finally { image.close(); }
+      }
+      layer.strokes.forEach(mark => paintMark(context, mark));
       composite(output, layerCanvas, layer.opacity);
     }
-    return canvasBlob(output, mime, quality);
+    return output;
+  } catch (error) {
+    output.width = output.height = 1;
+    throw error;
   } finally {
     layerCanvas.width = layerCanvas.height = 1;
   }
+}
+
+export async function renderArtwork(project, mime, transparent, quality) {
+  const output = await compositeArtwork(project, transparent && mime !== 'image/jpeg');
+  try { return await canvasBlob(output, mime, quality); }
+  finally { output.width = output.height = 1; }
+}
+
+export async function rasterizeLayers(project, layers) {
+  const output = await compositeArtwork(project, true, layers);
+  try {
+    const blob = await canvasBlob(output, 'image/png');
+    const reader = new FileReader();
+    const png = await new Promise((resolve, reject) => {
+      reader.onload = () => resolve(String(reader.result).split(',')[1]);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+    return {width: project.width, height: project.height, png};
+  } finally {
+    output.width = output.height = 1;
+  }
+}
+
+export async function bucketMark(project, layer, point, settings, color, opacity) {
+  const layers = settings.sampleVisible ? project.layers : [{...layer, opacity: 1}];
+  const reference = await compositeArtwork(project, !settings.sampleVisible || project.transparent, layers);
+  let pixels;
+  try {
+    pixels = reference.getContext('2d').getImageData(0, 0, reference.width, reference.height).data;
+  } finally {
+    reference.width = reference.height = 1;
+  }
+  const region = traceFill(pixels, project.width, project.height, Math.floor(point[0]), Math.floor(point[1]), settings);
+  return {kind: 'fill', color, opacity, ...region};
 }

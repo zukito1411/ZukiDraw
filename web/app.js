@@ -5,7 +5,8 @@ import {
 import {escapeHtml as esc, hydrateIcons, icon} from './icons.js';
 import {openLibrary} from './storage.js';
 import {createStudio} from './studio.js';
-import {renderArtwork} from './paint.js';
+import {renderArtwork, validateArtworkRasters} from './paint.js';
+import {brushLibraryDialog, toolSettingsDialog} from './tools-ui.js';
 import {saveFile} from './download.js';
 
 const byId = id => document.getElementById(id);
@@ -148,7 +149,7 @@ function exportDialog(project) {
     '<label class="check-row" data-export-alpha><input type="checkbox" name="alpha"' + (project.transparent ? ' checked' : '') +
     '>Transparent background</label>' +
     '<label class="field" data-export-quality hidden>Quality <output>92%</output><input type="range" name="quality" min="10" max="100" value="92"></label>' +
-    '<p class="dialog-copy" data-export-hint hidden>Editable project files keep your layers and individual strokes.</p>',
+    '<p class="dialog-copy" data-export-hint hidden>Editable project files keep your layer stack and drawing data.</p>',
     'Save file', async currentForm => {
       const {format, alpha, quality} = currentForm.elements;
       const extension = format.value;
@@ -186,6 +187,9 @@ const studio = createStudio({
   settings: (project, apply) => canvasDialog(project, null, apply),
   close: closeStudio,
   export: exportDialog,
+  saveTools: value => database.setSettings(value, 'tools'),
+  brushLibrary: (...args) => brushLibraryDialog(showDialog, ...args),
+  toolSettings: (...args) => toolSettingsDialog(formDialog, ...args),
   confirm,
   rename,
   notify
@@ -363,6 +367,8 @@ async function importArtwork(file) {
     try { payload = JSON.parse(await file.text()); }
     catch { throw new Error('This file is not a readable ZukiDraw project.'); }
     const project = restoreArtwork(payload, filter === 'all' ? '' : filter);
+    try { await validateArtworkRasters(project); }
+    catch { throw new Error('This project has a damaged merged layer.'); }
     await database.save(project);
     openStudio(project);
   } catch (error) {
@@ -526,8 +532,9 @@ document.addEventListener('visibilitychange', () => {
 
 try {
   database = await openLibrary();
-  const saved = await database.settings();
+  const [saved, savedTools] = await Promise.all([database.settings(), database.settings('tools')]);
   if (saved) settings = saved;
+  studio.restoreTools(savedTools);
   await refresh();
 } catch {
   byId('shelf-empty').textContent = 'ZukiDraw could not open local art storage.';

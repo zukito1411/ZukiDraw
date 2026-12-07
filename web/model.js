@@ -1,3 +1,6 @@
+import {brushProfile} from './brushes.js';
+import {MAX_FILL_RUNS} from './fill.js';
+
 export const PRESETS = [
   {name: 'Square', width: 1080, height: 1080, icon: 'square'},
   {name: 'Portrait', width: 1440, height: 1920, icon: 'portrait'},
@@ -15,16 +18,7 @@ export const THEMES = [
   {id: 'museum', name: 'Museum', shelf: 'All artwork'}
 ];
 
-export const BRUSHES = [
-  {id: 'ink', name: 'Ink pen', size: 12, icon: 'pen'},
-  {id: 'pencil', name: 'Graphite', size: 9, icon: 'pencil'},
-  {id: 'marker', name: 'Marker', size: 35, icon: 'marker'},
-  {id: 'wash', name: 'Watercolor', size: 60, icon: 'droplet'},
-  {id: 'airbrush', name: 'Airbrush', size: 55, icon: 'spray'},
-  {id: 'eraser', name: 'Eraser', size: 32, icon: 'eraser'}
-];
-
-export const SHAPES = ['line', 'rectangle', 'ellipse'];
+export const SHAPES = ['line', 'rectangle', 'ellipse', 'triangle'];
 export const MIN_DIMENSION = 16;
 export const MAX_DIMENSION = 4096;
 export const MAX_LAYERS = 12;
@@ -94,33 +88,95 @@ export function reorderLayer(project, layerId, offset) {
   return {...project, layers};
 }
 
+export function layersToMerge(project, mode) {
+  const index = project.layers.findIndex(layer => layer.id === project.activeLayer);
+  const selected = mode === 'visible' ? project.layers.filter(layer => layer.visible) :
+    index > 0 ? project.layers.slice(index - 1, index + 1) : [];
+  return selected.length > 1 && selected.every(layer => layer.visible && !layer.locked) ? selected : [];
+}
+
+export function mergeLayers(project, selected, raster) {
+  if (selected.length < 2) return project;
+  const base = selected[0];
+  const ids = new Set(selected.map(layer => layer.id));
+  const merged = {...base, opacity: 1, strokes: [], raster};
+  const layers = project.layers.flatMap(layer => layer.id === base.id ? [merged] : ids.has(layer.id) ? [] : [layer]);
+  return {...project, layers, activeLayer: merged.id};
+}
+
 export function artworkFile(project) {
   const {title, width, height, background, transparent, layers} = project;
   const active = layers.findIndex(layer => layer.id === project.activeLayer);
-  return {format: 'ZukiDraw', version: 1, title, width, height, background, transparent, active, layers};
+  return {format: 'ZukiDraw', version: 2, title, width, height, background, transparent, active, layers};
 }
 
 function numberWithin(value, low, high) {
   return typeof value === 'number' && Number.isFinite(value) && value >= low && value <= high;
 }
 
+function integerWithin(value, low, high) {
+  return Number.isInteger(value) && numberWithin(value, low, high);
+}
+
+function malformed() {
+  return new Error('The project contains unsupported drawing data.');
+}
+
+function restoreFill(source) {
+  const {x, y, width, height, color, opacity, runs} = source;
+  if (!integerWithin(width, 1, MAX_DIMENSION) || !integerWithin(height, 1, MAX_DIMENSION) ||
+      !integerWithin(x, 0, MAX_DIMENSION - width) || !integerWithin(y, 0, MAX_DIMENSION - height) ||
+      !colorPattern.test(color) || !numberWithin(opacity, 0.01, 1) || !Array.isArray(runs) ||
+      !runs.length || runs.length % 2 || runs.length > MAX_FILL_RUNS * 2) throw malformed();
+  let end = 0;
+  for (let index = 0; index < runs.length; index += 2) {
+    const start = runs[index];
+    const length = runs[index + 1];
+    if (!integerWithin(start, end, width * height - 1) || !integerWithin(length, 1, width * height - start)) throw malformed();
+    end = start + length;
+  }
+  return {kind: 'fill', x, y, width, height, color, opacity, runs};
+}
+
+function restoreRaster(source) {
+  const {width, height, png} = source;
+  if (!integerWithin(width, 1, MAX_DIMENSION) || !integerWithin(height, 1, MAX_DIMENSION) ||
+      typeof png !== 'string' || png.length < 48 || png.length > MAX_FILE_BYTES ||
+      png.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(png)) throw malformed();
+  const header = atob(png.slice(0, 32));
+  const integer = offset => (
+    header.charCodeAt(offset) * 16777216 + header.charCodeAt(offset + 1) * 65536 +
+    header.charCodeAt(offset + 2) * 256 + header.charCodeAt(offset + 3)
+  );
+  if (header.slice(0, 8) !== '\x89PNG\r\n\x1a\n' || header.slice(12, 16) !== 'IHDR' ||
+      integer(16) !== width || integer(20) !== height) throw malformed();
+  return {width, height, png};
+}
+
+function restoreMirror(source) {
+  if (!source || typeof source !== 'object' ||
+      (source.x !== null && !numberWithin(source.x, 0, MAX_DIMENSION)) ||
+      (source.y !== null && !numberWithin(source.y, 0, MAX_DIMENSION))) throw malformed();
+  return {x: source.x, y: source.y};
+}
+
 export function restoreArtwork(raw, collection = '') {
-  if (raw?.format !== 'ZukiDraw' || raw.version !== 1 ||
+  if (raw?.format !== 'ZukiDraw' || (raw.version !== 1 && raw.version !== 2) ||
       !Array.isArray(raw.layers) || !raw.layers.length || raw.layers.length > MAX_LAYERS) {
     throw new Error('Choose a valid ZukiDraw project file.');
   }
   const project = makeProject({...raw, collection});
-  const brushNames = new Set([...BRUSHES.map(brush => brush.id), ...SHAPES]);
   let points = 0;
-  const malformed = () => new Error('The project contains unsupported drawing data.');
   project.layers = raw.layers.map(source => {
     if (!source || !Array.isArray(source.strokes) || !numberWithin(source.opacity, 0, 1)) throw malformed();
     const layer = makeLayer(nameOf(source.name, 'Layer'));
     layer.opacity = source.opacity;
     layer.visible = source.visible !== false;
     layer.locked = source.locked === true;
+    if (source.raster != null) layer.raster = restoreRaster(source.raster);
     layer.strokes = source.strokes.map(stroke => {
-      if (!stroke || !brushNames.has(stroke.brush) || !colorPattern.test(stroke.color) ||
+      if (stroke?.kind === 'fill') return restoreFill(stroke);
+      if (!stroke || (!brushProfile(stroke.brush) && !SHAPES.includes(stroke.brush)) || !colorPattern.test(stroke.color) ||
           !numberWithin(stroke.size, 1, 256) || !numberWithin(stroke.opacity, 0.01, 1) ||
           !Number.isInteger(stroke.seed) || stroke.seed < 0 || stroke.seed > 0xffffffff ||
           !Array.isArray(stroke.points) || !stroke.points.length) throw malformed();
@@ -131,7 +187,14 @@ export function restoreArtwork(raw, collection = '') {
           numberWithin(point[1], -MAX_DIMENSION, MAX_DIMENSION * 2) &&
           numberWithin(point[2], 0, 1))) throw malformed();
       const {brush, color, size, opacity, seed} = stroke;
-      return {brush, color, size, opacity, seed, points: stroke.points};
+      const restored = {brush, color, size, opacity, seed, points: stroke.points};
+      if (stroke.spacing !== undefined) {
+        if (!numberWithin(stroke.spacing, 0.5, 2)) throw malformed();
+        restored.spacing = stroke.spacing;
+      }
+      if (stroke.filled === true && brush !== 'line' && SHAPES.includes(brush)) restored.filled = true;
+      if (stroke.mirror != null) restored.mirror = restoreMirror(stroke.mirror);
+      return restored;
     });
     return layer;
   });

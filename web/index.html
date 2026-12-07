@@ -81,8 +81,13 @@
       <div id="tool-rail" class="tool-rail" role="group" aria-label="Brushes and drawing tools"></div>
       <div class="studio-canvas-area">
         <div id="viewport" class="viewport" aria-label="Canvas area">
-          <div id="paper" class="paper"><canvas id="canvas" role="img" aria-label="Drawing canvas"></canvas></div>
+          <div id="paper" class="paper">
+            <canvas id="canvas" role="img" aria-label="Drawing canvas"></canvas>
+            <span class="mirror-guide vertical-guide" aria-hidden="true"></span>
+            <span class="mirror-guide horizontal-guide" aria-hidden="true"></span>
+          </div>
         </div>
+        <p id="operation-status" class="operation-status" role="status" hidden></p>
         <div class="zoom-control" role="group" aria-label="Canvas zoom">
           <button class="icon-button" data-studio="zoom-out" aria-label="Zoom out"><i data-icon="minus"></i></button>
           <button id="zoom-fit" class="fit-button" data-studio="fit" aria-label="Fit canvas" title="Fit canvas">100%</button>
@@ -100,9 +105,14 @@
           <button class="icon-button" data-studio="layer-up" aria-label="Move layer up" title="Move layer up"><i data-icon="up"></i></button>
           <button class="icon-button" data-studio="layer-down" aria-label="Move layer down" title="Move layer down"><i data-icon="down"></i></button>
           <button class="icon-button" data-studio="rename-layer" aria-label="Rename layer" title="Rename layer"><i data-icon="edit"></i></button>
+          <button class="icon-button" data-studio="duplicate-layer" aria-label="Duplicate layer" title="Duplicate layer"><i data-icon="copy"></i></button>
           <button class="icon-button" data-studio="delete-layer" aria-label="Delete layer" title="Delete layer"><i data-icon="trash"></i></button>
         </div>
         <label class="range-row opacity-layer">Layer opacity <output id="layer-opacity-value">100%</output><input id="layer-opacity" type="range" min="0" max="100" value="100"></label>
+        <div class="layer-merge-tools" role="group" aria-label="Merge layers">
+          <button class="button quiet" data-studio="merge-down" title="Merge with the visible, unlocked layer below"><i data-icon="merge"></i>Merge down</button>
+          <button class="button quiet" data-studio="merge-visible" title="Merge all visible, unlocked layers">Merge visible</button>
+        </div>
       </aside>
     </div>
     <footer class="studio-footer">
@@ -112,6 +122,7 @@
       </div>
       <label class="range-row brush-range">Size <output id="size-value">12 px</output><input id="brush-size" type="range" min="1" max="256" value="12"></label>
       <label class="range-row brush-range">Opacity <output id="opacity-value">100%</output><input id="brush-opacity" type="range" min="1" max="100" value="100"></label>
+      <button class="button quiet tool-settings-button" data-studio="tool-settings" aria-label="Tool settings" title="Tool settings"><i data-icon="settings"></i><span id="brush-library-name">Ink pen</span></button>
     </footer>
   </section>
 

@@ -5,9 +5,10 @@ ZukiDraw is an offline drawing studio and art library for Android phones and tab
 ## Drawing
 
 - Start from a square, portrait, landscape, phone, A4 or small preset, or enter a width and height from 16 to 4096 pixels.
-- Use the ink pen, graphite, marker, watercolor, airbrush and eraser with adjustable size, opacity and color. Compatible pens vary stroke width by pressure. There are also line, rectangle and ellipse tools and an eyedropper.
-- Pinch to zoom and pan with two fingers, or use the hand tool. Tap the zoom percentage to fit the canvas. Keyboard shortcuts include B for ink, E for eraser, H for pan, I for the eyedropper, 0 to fit, and Ctrl/Cmd+Z or Ctrl/Cmd+Shift+Z for undo and redo.
-- Add up to 12 layers. Name, reorder, hide, lock or adjust their opacity. Undo and redo apply to the current editing session.
+- Preview 19 brush profiles in the brush library and save your own variants with size, opacity, smoothing, spacing and pen pressure settings. Tool preferences save on the device.
+- Use the paint bucket to fill connected areas or matching colors across the canvas. Choose how closely colors must match and sample the active layer or all visible layers. Draw mirrored strokes and filled or outlined shapes, or pick a color directly from the canvas.
+- Pinch to zoom and pan with two fingers, or use the hand tool. Tap the zoom percentage to fit the canvas. Use B for the last brush, E for eraser, G for bucket fill, H for pan, I for the eyedropper, and 0 to fit. Undo and redo with Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z.
+- Add up to 12 layers. Name, duplicate, reorder, hide, lock or adjust their opacity. Merge two adjacent layers or all visible layers. Unlock layers before merging. Hidden layers stay separate when merging visible layers, and Undo restores the original layers during the editing session.
 - Export at the original pixel dimensions as PNG, WebP or JPG. PNG and WebP support transparent backgrounds. Save an editable .zukidraw file to keep the layers and strokes intact and import it on another device.
 
 ## Library

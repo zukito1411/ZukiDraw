@@ -36,12 +36,12 @@ export async function openLibrary() {
     project(id) {
       return requestValue(database.transaction('projects').objectStore('projects').get(id));
     },
-    settings() {
-      return requestValue(database.transaction('settings').objectStore('settings').get('library'));
+    settings(key = 'library') {
+      return requestValue(database.transaction('settings').objectStore('settings').get(key));
     },
-    setSettings(value) {
+    setSettings(value, key = 'library') {
       const transaction = database.transaction('settings', 'readwrite');
-      transaction.objectStore('settings').put(value, 'library');
+      transaction.objectStore('settings').put(value, key);
       return transactionDone(transaction);
     },
     save(project) {

@@ -264,6 +264,29 @@ dialog::backdrop { background: #141b18aa; backdrop-filter: blur(3px); }
 .form-error:empty { display: none; }
 .modal-list { display: grid; gap: 7px; }
 .modal-list .button { justify-content: flex-start; overflow-wrap: anywhere; }
+.brush-library { display: grid; gap: 15px; }
+.brush-group h3 { color: var(--muted); font-size: 13px; font-weight: 730; margin: 0 0 7px; }
+.brush-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.brush-tile { position: relative; min-width: 0; }
+.brush-choice {
+  width: 100%; background: var(--background); border: 1px solid var(--line); border-radius: 8px; padding: 5px 7px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 4px; align-items: baseline;
+  font-size: 13px; font-weight: 650; text-align: left; color: var(--ink);
+}
+.brush-choice:hover, .brush-choice[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-light); }
+.brush-choice[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--accent); }
+.brush-choice span { overflow-wrap: anywhere; }
+.brush-choice small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.brush-sample {
+  display: block; width: 100%; height: auto; grid-column: 1/-1;
+  background: #f5eadd; border-radius: 4px;
+}
+.settings-sample { max-height: 70px; object-fit: contain; }
+.remove-brush {
+  position: absolute; right: 4px; top: 4px; min-width: 38px; min-height: 38px;
+  background: var(--panel); border-color: var(--line);
+}
+.save-brush { justify-self: start; }
 .theme-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .theme-choice {
   border: 1px solid var(--line); border-radius: 9px; padding: 8px; min-height: 56px; background: var(--background); font-weight: 650;
