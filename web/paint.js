@@ -1,6 +1,10 @@
 import {SHAPES} from './model.js';
 import {brushProfile} from './brushes.js';
 import {paintFill, traceFill} from './fill.js';
+import {taperMetrics} from './taper.js';
+import {canvasBlob, decodeRaster, rasterFromBlob} from './rasters.js';
+
+export {canvasBlob} from './rasters.js';
 
 const shapeNames = new Set(SHAPES);
 export const isShape = brush => shapeNames.has(brush);
@@ -118,7 +122,7 @@ function paintShape(context, stroke) {
   else context.stroke();
 }
 
-function paintPoint(context, stroke, profile, index) {
+function paintPoint(context, stroke, profile, index, taper) {
   const [x, y, pressure] = stroke.points[index];
   const [lastX, lastY, lastPressure] = stroke.points[Math.max(0, index - 1)];
   const radius = Math.max(0.45, widthOf(stroke, profile, pressure) / 2);
@@ -136,13 +140,67 @@ function paintPoint(context, stroke, profile, index) {
 
   const distance = Math.hypot(x - lastX, y - lastY);
   const spacing = Math.max(profile.engine === 'graphite' ? 1.15 : 2, radius * 0.33) * (stroke.spacing || 1);
-  const steps = Math.max(1, Math.ceil(distance / spacing));
+  const steps = Math.max(distance === taper?.length ? 2 : 1, Math.ceil(distance / spacing));
   const angle = Math.atan2(y - lastY, x - lastX);
   for (let step = 1; step <= steps; step++) {
     const fraction = step / steps;
     const seed = stroke.seed + Math.imul(index, 747796405) + Math.imul(step, 2891336453);
-    stamp(context, stroke, profile, lastX + (x - lastX) * fraction, lastY + (y - lastY) * fraction, radius, seed, angle);
+    const weight = taper ? taper.weight(taper.distances[index] - distance * (1 - fraction)) : 1;
+    if (weight > 0) {
+      stamp(context, stroke, profile, lastX + (x - lastX) * fraction, lastY + (y - lastY) * fraction, radius * weight, seed, angle);
+    }
   }
+}
+
+function paintTaperedRound(context, stroke, profile, taper) {
+  const stepLength = Math.max(1, Math.min(8, (taper.start || Infinity) / 4, (taper.end || Infinity) / 4));
+  let [previousX, previousY, previousPressure] = stroke.points[0];
+  let previousRadius = widthOf(stroke, profile, previousPressure) * taper.weight(0) / 2;
+  context.beginPath();
+  if (previousRadius) {
+    context.moveTo(previousX + previousRadius, previousY);
+    context.arc(previousX, previousY, previousRadius, 0, 2 * Math.PI);
+  }
+  for (let index = 1; index < stroke.points.length; index++) {
+    const [x, y, pressure] = stroke.points[index];
+    const dx = x - previousX;
+    const dy = y - previousY;
+    const length = Math.hypot(dx, dy);
+    if (!length) continue;
+    const start = taper.distances[index - 1];
+    const end = taper.distances[index];
+    const steps = start < taper.start || end > taper.length - taper.end ?
+      Math.max(length === taper.length ? 2 : 1, Math.ceil(length / stepLength)) : 1;
+    const nx = -dy / length;
+    const ny = dx / length;
+    let lastX = previousX;
+    let lastY = previousY;
+    let lastRadius = previousRadius;
+    for (let step = 1; step <= steps; step++) {
+      const portion = step / steps;
+      const nextX = previousX + dx * portion;
+      const nextY = previousY + dy * portion;
+      const force = previousPressure + (pressure - previousPressure) * portion;
+      const radius = widthOf(stroke, profile, force) * taper.weight(start + length * portion) / 2;
+      context.moveTo(lastX - nx * lastRadius, lastY - ny * lastRadius);
+      context.lineTo(nextX - nx * radius, nextY - ny * radius);
+      context.lineTo(nextX + nx * radius, nextY + ny * radius);
+      context.lineTo(lastX + nx * lastRadius, lastY + ny * lastRadius);
+      context.closePath();
+      if (radius && step === steps) {
+        context.moveTo(nextX + radius, nextY);
+        context.arc(nextX, nextY, radius, 0, 2 * Math.PI);
+      }
+      lastX = nextX;
+      lastY = nextY;
+      lastRadius = radius;
+    }
+    previousX = x;
+    previousY = y;
+    previousPressure = pressure;
+    previousRadius = lastRadius;
+  }
+  context.fill();
 }
 
 export function paintStroke(context, stroke, start = 0) {
@@ -156,9 +214,11 @@ export function paintStroke(context, stroke, start = 0) {
   context.fillStyle = stroke.color;
   context.lineCap = 'round';
   context.lineJoin = 'round';
+  const taper = profile ? taperMetrics(stroke.points, stroke.taper) : null;
   const path = () => {
     if (shape) paintShape(context, stroke);
-    else for (let index = start; index < stroke.points.length; index++) paintPoint(context, stroke, profile, index);
+    else if (taper && profile.engine === 'round') paintTaperedRound(context, stroke, profile, taper);
+    else for (let index = start; index < stroke.points.length; index++) paintPoint(context, stroke, profile, index, taper);
   };
   path();
   const mirror = stroke.mirror;
@@ -177,8 +237,38 @@ export function paintStroke(context, stroke, start = 0) {
   context.restore();
 }
 
-function paintMark(context, mark) {
+function outlinePath(context, path) {
+  context.beginPath();
+  context.moveTo(path[0][0], path[0][1]);
+  for (let index = 1; index < path.length; index++) context.lineTo(path[index][0], path[index][1]);
+  context.closePath();
+}
+
+function paintCut(context, path) {
+  context.save();
+  context.globalCompositeOperation = 'destination-out';
+  context.globalAlpha = 1;
+  context.fillStyle = '#000';
+  outlinePath(context, path);
+  context.fill('evenodd');
+  context.restore();
+}
+
+function paintImage(context, mark, bitmap) {
+  if (!bitmap) return;
+  context.save();
+  context.translate(mark.x, mark.y);
+  context.rotate(mark.angle);
+  context.scale(mark.flipX ? -1 : 1, mark.flipY ? -1 : 1);
+  context.imageSmoothingQuality = 'high';
+  context.drawImage(bitmap, -mark.width / 2, -mark.height / 2, mark.width, mark.height);
+  context.restore();
+}
+
+function paintMark(context, mark, bitmap) {
   if (mark.kind === 'fill') paintFill(context, mark);
+  else if (mark.kind === 'cut') paintCut(context, mark.path);
+  else if (mark.kind === 'image') paintImage(context, mark, bitmap);
   else paintStroke(context, mark);
 }
 
@@ -217,17 +307,15 @@ function composite(canvas, layerCanvas, opacity) {
   context.globalAlpha = 1;
 }
 
-function pngBlob(png) {
-  if (typeof Uint8Array.fromBase64 === 'function') return new Blob([Uint8Array.fromBase64(png)], {type: 'image/png'});
-  const binary = atob(png);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
-  return new Blob([bytes], {type: 'image/png'});
-}
-
-function decodeRaster(raster, options, region) {
-  const blob = pngBlob(raster.png);
-  return region ? createImageBitmap(blob, 0, 0, region.width, region.height, options) : createImageBitmap(blob, options);
+function layerSources(layers) {
+  const sources = new Map();
+  for (const layer of layers) {
+    if (layer.raster) sources.set(layer.raster, true);
+    for (const mark of layer.strokes) {
+      if (mark.kind === 'image') sources.set(mark.raster, false);
+    }
+  }
+  return sources;
 }
 
 function rasterExtent(raster, project) {
@@ -236,15 +324,34 @@ function rasterExtent(raster, project) {
 
 export async function validateArtworkRasters(project) {
   const options = {resizeWidth: 1, resizeHeight: 1};
-  for (const layer of project.layers) {
-    if (!layer.raster) continue;
-    const image = await decodeRaster(layer.raster, options);
+  const sources = layerSources(project.layers);
+  if (project.reference) sources.set(project.reference.raster, false);
+  for (const raster of sources.keys()) {
+    const image = await decodeRaster(raster, options);
     image.close();
   }
 }
 
 function drawLayerRaster(context, image, region) {
   if (image) context.drawImage(image, 0, 0, region.width, region.height);
+}
+
+async function drawLayerPixels(context, project, layer) {
+  if (layer.raster) {
+    const region = rasterExtent(layer.raster, project);
+    const image = await decodeRaster(layer.raster, undefined, region);
+    try { drawLayerRaster(context, image, region); }
+    finally { image.close(); }
+  }
+  for (const mark of layer.strokes) {
+    if (mark.kind !== 'image') {
+      paintMark(context, mark);
+      continue;
+    }
+    const image = await decodeRaster(mark.raster);
+    try { paintMark(context, mark, image); }
+    finally { image.close(); }
+  }
 }
 
 // The editor shows a bounded-resolution composite. The stroke data stays at the
@@ -255,6 +362,7 @@ export class Surface {
     this.invalidate = invalidate;
     this.cache = new Map();
     this.images = new Map();
+    this.imageVersion = 0;
     this.live = null;
   }
 
@@ -262,7 +370,9 @@ export class Surface {
     this.cache.clear();
     for (const entry of this.images.values()) entry.image?.close();
     this.images.clear();
+    this.layers = null;
     this.live = null;
+    this.editPreview = null;
     this.sizeKey = '';
     this.canvas.width = this.canvas.height = 1;
   }
@@ -276,11 +386,13 @@ export class Surface {
       this.canvas.width = Math.max(1, Math.round(project.width * scale));
       this.canvas.height = Math.max(1, Math.round(project.height * scale));
     }
-    const ids = new Set(project.layers.map(layer => layer.id));
+    if (this.layers === project.layers) return;
+    this.layers = project.layers;
+    const ids = new Set(this.layers.map(layer => layer.id));
     for (const id of this.cache.keys()) {
       if (!ids.has(id)) this.cache.delete(id);
     }
-    const rasters = new Set(project.layers.map(layer => layer.raster));
+    const rasters = layerSources(this.layers);
     for (const [raster, entry] of this.images) {
       if (!rasters.has(raster)) {
         entry.image?.close();
@@ -289,21 +401,22 @@ export class Surface {
     }
   }
 
-  rasterEntry(project, raster) {
+  rasterEntry(project, raster, clipped = true) {
     if (this.images.has(raster)) return this.images.get(raster);
     const entry = {image: null};
     this.images.set(raster, entry);
-    const region = rasterExtent(raster, project);
+    const region = clipped ? rasterExtent(raster, project) : raster;
     const resizeWidth = Math.max(1, Math.round(region.width * this.canvas.width / project.width));
     const resizeHeight = Math.max(1, Math.round(region.height * this.canvas.height / project.height));
     const options = resizeWidth !== region.width || resizeHeight !== region.height ?
       {resizeWidth, resizeHeight, resizeQuality: 'high'} : undefined;
-    entry.ready = decodeRaster(raster, options, region).then(image => {
+    entry.ready = decodeRaster(raster, options, clipped ? region : undefined).then(image => {
       if (this.images.get(raster) !== entry) {
         image.close();
         return;
       }
       entry.image = image;
+      this.imageVersion++;
       this.live = null;
       this.invalidate();
     }).catch(error => {
@@ -315,10 +428,10 @@ export class Surface {
 
   async ready(project) {
     this.sync(project);
-    const entries = project.layers.filter(layer => layer.raster && layer.visible)
-      .map(layer => this.rasterEntry(project, layer.raster));
+    const sources = layerSources(project.layers.filter(layer => layer.visible && layer.opacity > 0));
+    const entries = [...sources].map(([raster, clipped]) => this.rasterEntry(project, raster, clipped));
     await Promise.all(entries.map(entry => entry.ready));
-    if (entries.some(entry => entry.error)) throw new Error('A merged layer could not be opened.');
+    if (entries.some(entry => entry.error)) throw new Error('An image in this artwork could not be opened.');
   }
 
   layerBitmap(project, layer) {
@@ -328,17 +441,22 @@ export class Surface {
       this.cache.set(layer.id, entry);
     }
     const image = layer.raster ? this.rasterEntry(project, layer.raster).image : null;
-    if (entry.strokes !== layer.strokes || entry.image !== image) {
-      const appended = entry.image === image && entry.strokes.length < layer.strokes.length &&
+    const imagesCurrent = entry.image === image && entry.imageVersion === this.imageVersion;
+    if (entry.strokes !== layer.strokes || !imagesCurrent) {
+      const appended = imagesCurrent && entry.strokes.length < layer.strokes.length &&
         entry.strokes.every((stroke, index) => stroke === layer.strokes[index]);
       const strokes = appended ? layer.strokes.slice(entry.strokes.length) : layer.strokes;
       if (!appended) clear(entry.canvas);
       inDocumentSpace(entry.canvas, project, context => {
         if (!appended && image) drawLayerRaster(context, image, rasterExtent(layer.raster, project));
-        strokes.forEach(mark => paintMark(context, mark));
+        strokes.forEach(mark => {
+          const bitmap = mark.kind === 'image' ? this.rasterEntry(project, mark.raster, false).image : null;
+          paintMark(context, mark, bitmap);
+        });
       });
       entry.strokes = layer.strokes;
       entry.image = image;
+      entry.imageVersion = this.imageVersion;
     }
     return entry.canvas;
   }
@@ -349,7 +467,7 @@ export class Surface {
       this.live = {canvas, layer, stroke, count: 0};
     }
     const live = this.live;
-    if (live.count === 0 || isShape(stroke.brush)) {
+    if (live.count === 0 || isShape(stroke.brush) || stroke.taper) {
       clear(live.canvas);
       live.canvas.getContext('2d').drawImage(base, 0, 0);
       live.count = 0;
@@ -359,16 +477,29 @@ export class Surface {
     return live.canvas;
   }
 
-  render(project, draft) {
+  editedBitmap(project, base, edit) {
+    const canvas = this.editPreview || (this.editPreview = newCanvas(this.canvas.width, this.canvas.height));
+    clear(canvas);
+    canvas.getContext('2d').drawImage(base, 0, 0);
+    inDocumentSpace(canvas, project, context => {
+      if (edit.cut) paintCut(context, edit.cut);
+      paintImage(context, edit.mark, edit.bitmap);
+    });
+    return canvas;
+  }
+
+  render(project, draft, edit) {
     this.sync(project);
     fillPaper(this.canvas, project, project.transparent);
     for (const layer of project.layers) {
       if (!layer.visible || layer.opacity === 0) continue;
       const base = this.layerBitmap(project, layer);
-      const bitmap = draft?.layerId === layer.id ? this.liveBitmap(project, layer, base, draft.stroke) : base;
+      const bitmap = edit?.layerId === layer.id ? this.editedBitmap(project, base, edit) :
+        draft?.layerId === layer.id ? this.liveBitmap(project, layer, base, draft.stroke) : base;
       composite(this.canvas, bitmap, layer.opacity);
     }
     if (!draft) this.live = null;
+    if (!edit) this.editPreview = null;
   }
 
   async thumbnail() {
@@ -393,13 +524,6 @@ export class Surface {
   }
 }
 
-export async function canvasBlob(canvas, mime, quality) {
-  const blob = typeof canvas.convertToBlob === 'function' ? await canvas.convertToBlob({type: mime, quality}) :
-    await new Promise(resolve => canvas.toBlob(resolve, mime, quality));
-  if (blob?.type !== mime) throw new Error('This device could not create a ' + mime.split('/')[1].toUpperCase() + ' file.');
-  return blob;
-}
-
 export async function compositeArtwork(project, transparent, layers = project.layers, size = project, progress = () => {}) {
   const output = newCanvas(size.width, size.height);
   const layerCanvas = newCanvas(size.width, size.height);
@@ -409,19 +533,13 @@ export async function compositeArtwork(project, transparent, layers = project.la
     for (const [index, layer] of visible.entries()) {
       progress(index + 1, visible.length);
       clear(layerCanvas);
-      let image;
-      let region;
-      if (layer.raster) {
-        region = rasterExtent(layer.raster, project);
-        image = await decodeRaster(layer.raster, undefined, region);
-      }
+      const context = layerCanvas.getContext('2d');
+      context.save();
       try {
-        inDocumentSpace(layerCanvas, project, context => {
-          if (image) drawLayerRaster(context, image, region);
-          layer.strokes.forEach(mark => paintMark(context, mark));
-        });
+        context.scale(layerCanvas.width / project.width, layerCanvas.height / project.height);
+        await drawLayerPixels(context, project, layer);
       } finally {
-        image?.close();
+        context.restore();
       }
       composite(output, layerCanvas, layer.opacity);
     }
@@ -463,13 +581,32 @@ export async function rasterizeLayers(project, layers, surface) {
     try { blob = await canvasBlob(output, 'image/png'); }
     finally { output.width = output.height = 1; }
   }
-  const reader = new FileReader();
-  const png = await new Promise((resolve, reject) => {
-    reader.onload = () => resolve(String(reader.result).split(',')[1]);
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
-  return {width, height, png};
+  return rasterFromBlob(blob, width, height);
+}
+
+export async function captureLayerSelection(project, layer, path, region, surface) {
+  const output = newCanvas(region.width, region.height);
+  try {
+    const context = output.getContext('2d', {willReadFrequently: true});
+    context.translate(-region.x, -region.y);
+    if (surface.canvas.width === project.width && surface.canvas.height === project.height) {
+      await surface.ready(project);
+      context.drawImage(surface.layerBitmap(project, layer), 0, 0);
+    } else await drawLayerPixels(context, project, layer);
+    context.globalCompositeOperation = 'destination-in';
+    context.fillStyle = '#000';
+    outlinePath(context, path);
+    context.fill('evenodd');
+    const pixels = context.getImageData(0, 0, region.width, region.height).data;
+    let found = false;
+    for (let i = 3; i < pixels.length; i += 4) {
+      if (pixels[i]) { found = true; break; }
+    }
+    if (!found) throw new Error('There are no painted pixels in this selection.');
+    return rasterFromBlob(await canvasBlob(output, 'image/png'), region.width, region.height);
+  } finally {
+    output.width = output.height = 1;
+  }
 }
 
 export async function bucketMark(project, layer, point, settings, color, opacity) {

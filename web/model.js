@@ -1,5 +1,7 @@
 import {brushProfile} from './brushes.js';
 import {MAX_FILL_RUNS} from './fill.js';
+import {MAX_SELECTION_POINTS, MAX_TRANSFORM_SCALE} from './edit-geometry.js';
+import {MAX_TAPER} from './taper.js';
 
 export const PRESETS = [
   {name: 'Square', width: 1080, height: 1080, icon: 'square'},
@@ -105,9 +107,12 @@ export function mergeLayers(project, selected, raster) {
 }
 
 export function artworkFile(project) {
-  const {title, width, height, background, transparent, layers} = project;
+  const {title, width, height, background, transparent, layers, reference} = project;
   const active = layers.findIndex(layer => layer.id === project.activeLayer);
-  return {format: 'ZukiDraw', version: 2, title, width, height, background, transparent, active, layers};
+  const version = reference || layers.some(layer => layer.strokes.some(mark =>
+    mark.kind === 'cut' || mark.kind === 'image' || mark.taper)) ? 3 : 2;
+  return {format: 'ZukiDraw', version, title, width, height, background, transparent, active, layers,
+    ...(reference ? {reference} : {})};
 }
 
 function numberWithin(value, low, high) {
@@ -160,12 +165,40 @@ function restoreMirror(source) {
   return {x: source.x, y: source.y};
 }
 
+function restoreCut(source) {
+  const {path} = source;
+  if (!Array.isArray(path) || path.length < 3 || path.length > MAX_SELECTION_POINTS ||
+      !path.every(point => Array.isArray(point) && point.length === 2 &&
+        point.every(value => numberWithin(value, 0, MAX_DIMENSION)))) throw malformed();
+  return {kind: 'cut', path};
+}
+
+function restorePlacedImage(source) {
+  const {x, y, width, height, angle, raster} = source;
+  const max = MAX_DIMENSION * MAX_TRANSFORM_SCALE;
+  if (!numberWithin(x, -max, max) || !numberWithin(y, -max, max) ||
+      !numberWithin(width, 0.1, max) || !numberWithin(height, 0.1, max) ||
+      !numberWithin(angle, -Math.PI, Math.PI) || !raster) throw malformed();
+  return {kind: 'image', raster: restoreRaster(raster), x, y, width, height, angle,
+    flipX: source.flipX === true, flipY: source.flipY === true};
+}
+
+function restoreTaper(source) {
+  if (!source || !integerWithin(source.start, 0, MAX_TAPER) || !integerWithin(source.end, 0, MAX_TAPER) ||
+      !integerWithin(source.tip, 0, 100)) throw malformed();
+  return {start: source.start, end: source.end, tip: source.tip};
+}
+
 export function restoreArtwork(raw, collection = '') {
-  if (raw?.format !== 'ZukiDraw' || (raw.version !== 1 && raw.version !== 2) ||
+  if (raw?.format !== 'ZukiDraw' || ![1, 2, 3].includes(raw.version) ||
       !Array.isArray(raw.layers) || !raw.layers.length || raw.layers.length > MAX_LAYERS) {
     throw new Error('Choose a valid ZukiDraw project file.');
   }
   const project = makeProject({...raw, collection});
+  if (raw.reference != null) {
+    if (!raw.reference.raster) throw malformed();
+    project.reference = {name: nameOf(raw.reference.name, 'Reference'), raster: restoreRaster(raw.reference.raster)};
+  }
   let points = 0;
   project.layers = raw.layers.map(source => {
     if (!source || !Array.isArray(source.strokes) || !numberWithin(source.opacity, 0, 1)) throw malformed();
@@ -176,6 +209,8 @@ export function restoreArtwork(raw, collection = '') {
     if (source.raster != null) layer.raster = restoreRaster(source.raster);
     layer.strokes = source.strokes.map(stroke => {
       if (stroke?.kind === 'fill') return restoreFill(stroke);
+      if (stroke?.kind === 'cut') return restoreCut(stroke);
+      if (stroke?.kind === 'image') return restorePlacedImage(stroke);
       if (!stroke || (!brushProfile(stroke.brush) && !SHAPES.includes(stroke.brush)) || !colorPattern.test(stroke.color) ||
           !numberWithin(stroke.size, 1, 256) || !numberWithin(stroke.opacity, 0, 1) ||
           !Number.isInteger(stroke.seed) || stroke.seed < 0 || stroke.seed > 0xffffffff ||
@@ -194,6 +229,7 @@ export function restoreArtwork(raw, collection = '') {
       }
       if (stroke.filled === true && brush !== 'line' && SHAPES.includes(brush)) restored.filled = true;
       if (stroke.mirror != null) restored.mirror = restoreMirror(stroke.mirror);
+      if (stroke.taper != null) restored.taper = restoreTaper(stroke.taper);
       return restored;
     });
     return layer;

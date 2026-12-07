@@ -5,11 +5,13 @@ ZukiDraw is an offline drawing studio and art library for Android phones and tab
 ## Drawing
 
 - Start from a square, portrait, landscape, phone, A4 or small preset, or enter a width and height from 16 to 4096 pixels.
-- Preview 19 brush profiles in the brush library and save your own variants with size, opacity, smoothing, spacing and pen pressure settings. Tool preferences save on the device.
+- Preview 19 brush profiles in the brush library and save your own variants with size, opacity, smoothing, spacing and pen pressure. In Tool settings, adjust the distance over which the start and end of each stroke taper and set the tip width from 0% to 100%. Tool preferences save on the device.
 - Tap **Edit color** to pick a hue, saturation and brightness, enter HEX or RGB, adjust alpha, mix two colors, and keep a palette.
 - Use the paint bucket to fill connected areas or matching colors across the canvas. Choose how closely colors must match and sample the active layer or all visible layers. Draw mirrored strokes and filled or outlined shapes, or pick a color directly from the canvas.
 - Pinch to zoom, drag with two fingers to pan, and twist with two fingers to rotate the view. Tap the zoom percentage to fit and straighten it. Use B for the last brush, C for colors, E for eraser, G for bucket fill, H for pan, I for the eyedropper, [ and ] to rotate, and 0 to reset. Undo and redo with Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z.
 - Add up to 12 layers. Name, duplicate, reorder, hide, lock or adjust their opacity. Merge two adjacent layers or all visible layers. Unlock layers before merging. Hidden layers stay separate when merging visible layers, and Undo restores the original layers during the editing session.
+- Tap **Select** or press S, then draw a rectangle or freehand lasso on the active layer. Copy, cut, paste or clear pixels. Use **Transform** to drag the selection, resize with a corner or the scale slider, rotate or flip, then tap **Apply transform** to commit the edit.
+- Tap **Add reference** to open a PNG, JPG or WebP. **Pin beside canvas** adds a movable reference that stays with the project and appears only in the editor. **Import as layer** puts the image on the canvas for tracing and includes it in image exports while the layer is visible.
 - Export PNG, WebP or JPG at the original size or make a 50% or 25% copy. PNG and WebP support transparent backgrounds. An editable .zukidraw file keeps the layers and strokes intact and can be imported on another device.
 
 ## Library

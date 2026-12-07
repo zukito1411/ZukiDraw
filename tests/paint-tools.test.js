@@ -30,8 +30,8 @@ test('brush profiles use distinct recipes and accept bounded settings', () => {
   assert.equal(brushOptions(brushProfile('fineliner')).pressure, false);
   const recipe = brushProfile('charcoal');
   assert.deepEqual(brushOptions(recipe, {size: 27, smoothing: 55, spacing: 72, pressure: false, opacity: 44}),
-    {size: 27, smoothing: 55, spacing: 72, pressure: false, opacity: 44});
-  assert.deepEqual(brushOptions(recipe, {size: -1, opacity: Infinity, smoothing: '80', spacing: 400}),
+    {size: 27, smoothing: 55, spacing: 72, pressure: false, opacity: 44, taperStart: 0, taperEnd: 0, tipWidth: 8});
+  assert.deepEqual(brushOptions(recipe, {size: -1, opacity: Infinity, smoothing: '80', spacing: 400, taperStart: -1, taperEnd: 513}),
     brushOptions(recipe));
 });
 

@@ -27,7 +27,7 @@ public final class MainActivity extends Activity {
     private static final String ASSET_HOST = "appassets.androidplatform.net";
     private static final String APP_PATH = "/app/";
     private static final String APP_URL = "https://" + ASSET_HOST + APP_PATH + "index.html";
-    private static final int PICK_PROJECT = 31;
+    private static final int PICK_FILE = 31;
     static final int SAVE_EXPORT = 32;
 
     private WebView web;
@@ -88,11 +88,18 @@ public final class MainActivity extends Activity {
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (pendingImport != null) pendingImport.onReceiveValue(null);
                 pendingImport = callback;
+                String mime = "*/*";
+                for (String accepted : params.getAcceptTypes()) {
+                    if (accepted.startsWith("image/")) {
+                        mime = "image/*";
+                        break;
+                    }
+                }
                 Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("*/*");
+                    .setType(mime);
                 try {
-                    startActivityForResult(intent, PICK_PROJECT);
+                    startActivityForResult(intent, PICK_FILE);
                 } catch (ActivityNotFoundException error) {
                     callback.onReceiveValue(null);
                     pendingImport = null;
@@ -132,7 +139,7 @@ public final class MainActivity extends Activity {
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
-        if (request == PICK_PROJECT && pendingImport != null) {
+        if (request == PICK_FILE && pendingImport != null) {
             ValueCallback<Uri[]> callback = pendingImport;
             pendingImport = null;
             callback.onReceiveValue(uri == null ? null : new Uri[] {uri});

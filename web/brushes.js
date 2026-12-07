@@ -1,3 +1,5 @@
+import {MAX_TAPER} from './taper.js';
+
 export const BRUSHES = [
   {id: 'ink', name: 'Ink pen', group: 'Ink', size: 12, icon: 'pen', engine: 'round'},
   {id: 'fineliner', name: 'Fineliner', group: 'Ink', size: 4, icon: 'pen', engine: 'round', pressure: false},
@@ -36,6 +38,9 @@ export function brushOptions(profile, values = {}) {
     opacity: integer('opacity', 1, 100, 100),
     smoothing: integer('smoothing', 0, 85, 0),
     spacing: integer('spacing', 50, 200, 100),
+    taperStart: integer('taperStart', 0, MAX_TAPER, 0),
+    taperEnd: integer('taperEnd', 0, MAX_TAPER, 0),
+    tipWidth: integer('tipWidth', 0, 100, 8),
     pressure: typeof values?.pressure === 'boolean' ? values.pressure : profile.pressure !== false
   };
 }

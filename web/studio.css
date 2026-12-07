@@ -41,7 +41,57 @@
 .tool-button[aria-pressed="true"] { color: var(--accent); background: var(--accent-light); border-color: #9b684d; }
 .brush-library-button { background: var(--accent-light); color: var(--accent); margin-bottom: 4px; }
 .tool-divider { width: 26px; min-height: 1px; margin: 4px 0; background: var(--line); }
-.studio-canvas-area { position: relative; min-width: 0; min-height: 0; flex: 1 1 auto; }
+.studio-canvas-area { min-width: 0; min-height: 0; flex: 1 1 auto; display: flex; flex-direction: column; }
+.canvas-stage { position: relative; flex: 1 1 auto; min-height: 0; }
+.canvas-tools, .selection-controls, .transform-controls {
+  flex: none; background: var(--panel); border-bottom: 1px solid var(--line);
+}
+.canvas-tools button, .selection-controls button, .transform-controls button { touch-action: manipulation; }
+.canvas-tools { display: flex; align-items: center; gap: 6px; padding: 4px 8px; }
+.canvas-tools .reference-button { margin-left: auto; }
+.canvas-tools .button, .selection-buttons .button, .transform-actions .button {
+  min-width: 0; min-height: 37px; padding: 5px 9px; font-size: 13px; white-space: nowrap;
+}
+.canvas-tools .button[aria-pressed="true"], .selection-buttons .button[aria-pressed="true"],
+.transform-actions .button[aria-pressed="true"] {
+  background: var(--accent-light); border-color: #9b684d; color: var(--accent);
+}
+.selection-controls { display: flex; align-items: center; justify-content: space-between; gap: 5px 12px; flex-wrap: wrap; padding: 4px 8px; }
+.selection-buttons { display: flex; align-items: center; gap: 4px; }
+.selection-buttons .icon-button { min-width: 36px; min-height: 36px; padding: 0 3px; }
+.selection-buttons .icon-button svg { width: 18px; height: 18px; }
+.transform-controls {
+  display: flex; align-items: center; justify-content: space-between; padding: 4px 8px;
+  flex-wrap: wrap; gap: 4px 14px;
+}
+.transform-ranges { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; flex: 1 1 220px; }
+.transform-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.transform-actions .button { min-height: 34px; font-size: 12px; padding-inline: 7px; }
+.selection-overlay { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.selection-overlay path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+#selection-shadow { stroke: #161814; stroke-width: 2.6; }
+#selection-outline { stroke: #fff4db; stroke-width: 1.5; stroke-dasharray: 5 4; }
+.selection-overlay circle { fill: #fff4db; stroke: #161814; stroke-width: 1.3; }
+.pinned-reference {
+  position: absolute; top: 10px; right: 10px; z-index: 2; width: clamp(110px, 35%, 284px);
+  border: 1px solid #687160; border-radius: 8px; overflow: hidden;
+  background: var(--panel); box-shadow: 0 5px 24px #0008;
+}
+.reference-head { display: flex; align-items: center; padding-left: 8px; min-width: 0; }
+.reference-head span {
+  flex: 1; min-width: 0; padding-block: 8px; font-size: 12px; font-weight: 660; cursor: grab;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; user-select: none; touch-action: none;
+}
+.reference-head .icon-button { min-width: 34px; min-height: 34px; padding-inline: 4px; }
+.pinned-reference img { display: block; width: 100%; max-height: min(36vh, 280px); object-fit: contain; background: #1f221e; }
+.reference-hint { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
+.studio[data-transforming="true"] .viewport { cursor: move; }
+.studio[data-transforming="true"] .viewport[data-panning="true"] { cursor: grabbing; }
+.taper-settings {
+  display: grid; gap: 9px; min-width: 0; padding: 9px; margin: 0;
+  border: 1px solid var(--line); border-radius: 8px;
+}
+.taper-settings legend { color: var(--muted); font-size: 13px; font-weight: 650; padding-inline: 4px; }
 .viewport {
   position: absolute; inset: 0; touch-action: none; overflow: hidden; user-select: none; cursor: crosshair;
   isolation: isolate;
@@ -175,4 +225,13 @@
   .swatch[aria-pressed="true"]::after { outline-offset: 1px; }
   .tool-settings-button { min-width: 44px; padding: 5px; }
   .tool-settings-button span { display: none; }
+  .canvas-tools { gap: 4px; padding: 3px 5px; }
+  .canvas-tools .button { padding-inline: 7px; font-size: 12px; gap: 4px; }
+  .canvas-tools .button svg { width: 15px; height: 15px; }
+  .selection-controls { padding: 3px 5px; gap: 4px; }
+  .selection-buttons .button { padding-inline: 5px; font-size: 12px; }
+  .selection-buttons .icon-button { min-width: 30px; }
+}
+@media (max-width: 340px) {
+  .canvas-tools .button i { display: none; }
 }

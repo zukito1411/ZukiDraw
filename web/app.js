@@ -204,6 +204,20 @@ function exportDialog(project, encodeImage) {
   form.addEventListener('change', sync);
 }
 
+function referenceDialog({reference, visible, canAddLayer}, apply) {
+  const menu = showDialog('Image references', '<p class="reference-hint">Pin an image beside the canvas or import it as a layer for tracing.</p>' +
+    '<div class="modal-list"><button class="button quiet" data-reference="pin">' + icon('image') +
+    (reference ? 'Replace pinned reference' : 'Pin beside canvas') + '</button>' +
+    '<button class="button quiet" data-reference="layer"' + (!canAddLayer ? ' disabled' : '') + '>' +
+    icon('layers') + 'Import as layer</button>' + (reference ?
+      '<button class="button quiet" data-reference="toggle">' + icon(visible ? 'hide' : 'eye') +
+      (visible ? 'Hide pinned reference' : 'Show pinned reference') + '</button>' +
+      '<button class="button quiet" data-reference="remove">' + icon('trash') + 'Remove reference</button>' : '') + '</div>');
+  for (const button of menu.querySelectorAll('[data-reference]')) {
+    button.onclick = () => { dialog.close(); apply(button.dataset.reference); };
+  }
+}
+
 const studio = createStudio({
   save: project => database.save(project),
   thumbnail: (project, blob) => database.thumbnail(project.id, project.revision, blob),
@@ -214,6 +228,7 @@ const studio = createStudio({
   brushLibrary: (...args) => brushLibraryDialog(showDialog, ...args),
   toolSettings: (...args) => toolSettingsDialog(formDialog, ...args),
   colors: (...args) => colorWorkspaceDialog(showDialog, ...args),
+  references: referenceDialog,
   confirm,
   rename,
   notify
@@ -392,7 +407,7 @@ async function importArtwork(file) {
     catch { throw new Error('This file is not a readable ZukiDraw project.'); }
     const project = restoreArtwork(payload, filter === 'all' ? '' : filter);
     try { await validateArtworkRasters(project); }
-    catch { throw new Error('This project has a damaged merged layer.'); }
+    catch { throw new Error('This project has a damaged image.'); }
     await database.save(project);
     openStudio(project);
   } catch (error) {
@@ -544,7 +559,7 @@ window.zukiBack = () => {
     return true;
   }
   if (studio.isOpen()) {
-    if (!studio.closeLayerPanel()) closeStudio();
+    if (!studio.cancelSelection() && !studio.closeLayerPanel()) closeStudio();
     return true;
   }
   if (filter !== 'all') { selectCollection('all'); return true; }

@@ -7,6 +7,10 @@ import {bucketMark, isShape, rasterizeLayers, Surface} from './paint.js';
 import {colorHex, colorList, parseColor} from './colors.js';
 import {anchoredPan, angleDelta, documentPoint} from './viewport.js';
 import {createImageExporter} from './export.js';
+import {readLocalImage} from './rasters.js';
+import {createReferencePanel} from './reference.js';
+import {createSelectionTools} from './selection.js';
+import {taperOptions} from './taper.js';
 
 const extraTools = [
   ...SHAPES.map(id => ({id, name: id[0].toUpperCase() + id.slice(1), icon: id})),
@@ -18,17 +22,20 @@ const quickBrushes = ['ink', 'pencil', 'marker', 'eraser'].map(brushProfile);
 const swatches = ['#272923', '#ffffff', '#643d34', '#e2723c', '#e7af48', '#38947d', '#579fe4', '#a773c6'];
 const byId = id => document.getElementById(id);
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+const viewActions = ['back', 'zoom-out', 'zoom-in', 'rotate-left', 'rotate-right', 'fit', 'hide-reference'];
 
 export function createStudio(callbacks) {
   const root = byId('studio');
   const viewport = byId('viewport');
   const paper = byId('paper');
   const surface = new Surface(byId('canvas'), error => {
-    if (error) callbacks.notify('A merged layer could not be displayed.');
+    if (error) callbacks.notify('An image layer could not be displayed.');
     else queueRender();
   });
   const exporter = createImageExporter(surface);
   const panel = byId('layers-panel');
+  const referencePanel = createReferencePanel();
+  const referenceInput = byId('reference-file');
   const undo = [];
   const redo = [];
   const pointers = new Map();
@@ -36,7 +43,7 @@ export function createStudio(callbacks) {
   const colorButton = byId('brush-color');
   const opacityInput = byId('brush-opacity');
   let project, draft, gesture, frame, previewTimer, panelKey, previewOpacity, saveError;
-  let operation;
+  let operation, referenceRequest;
   let brush = 'ink';
   let priorBrush = 'ink';
   let color = swatches[0];
@@ -53,6 +60,11 @@ export function createStudio(callbacks) {
   let panY = 0;
   let fitScale = 1;
   let save = Promise.resolve();
+
+  const selection = createSelectionTools({
+    root, surface, artwork: () => project, activeLayer, runEdit, change,
+    notify: callbacks.notify, repaint: queueRender, refresh: renderControls
+  });
 
   byId('tool-rail').innerHTML = '<button type="button" class="icon-button tool-button brush-library-button" ' +
     'data-studio="brush-library" aria-label="Brush library" title="Brush library">' + icon('brushes') + '</button>' +
@@ -150,8 +162,10 @@ export function createStudio(callbacks) {
     byId('document-info').textContent = project.width + ' × ' + project.height + (saveError ? ' · Unsaved' : '');
     const {size, opacity} = toolOptions();
     const current = recipe();
-    const hasSize = Boolean(current || isShape(brush));
-    const hasOpacity = hasSize || brush === 'bucket';
+    const hasSize = !selection.enabled && Boolean(current || isShape(brush));
+    const hasOpacity = hasSize || (!selection.enabled && brush === 'bucket');
+    const busy = Boolean(operation);
+    const editing = Boolean(selection.editing);
     brushSize.value = size;
     brushSize.disabled = !hasSize;
     byId('size-value').value = hasSize ? size + ' px' : '—';
@@ -159,20 +173,30 @@ export function createStudio(callbacks) {
     opacityInput.value = opacity;
     opacityInput.disabled = !hasOpacity;
     byId('opacity-value').value = hasOpacity ? opacityInput.value + '%' : '—';
-    root.querySelectorAll('[data-tool]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.tool === brush)));
+    root.querySelectorAll('[data-tool]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.tool === brush && !selection.enabled));
+    });
     root.querySelectorAll('[data-color]').forEach(button => {
       button.setAttribute('aria-pressed', String(button.dataset.color === color && colorAlpha === 255));
     });
-    root.querySelector('[data-studio="undo"]').disabled = undo.length === 0 || Boolean(operation);
-    root.querySelector('[data-studio="redo"]').disabled = redo.length === 0 || Boolean(operation);
+    root.querySelector('[data-studio="undo"]').disabled = undo.length === 0 || busy || editing;
+    root.querySelector('[data-studio="redo"]').disabled = redo.length === 0 || busy || editing;
+    for (const action of ['document', 'layers', 'export', 'reference']) {
+      root.querySelector('[data-studio="' + action + '"]').disabled = busy || editing;
+    }
+    byId('reference-button-label').textContent = project.reference ? 'Reference' : 'Add reference';
+    root.querySelector('.studio-footer').inert = editing;
+    byId('tool-rail').inert = editing;
+    panel.inert = editing;
     const label = current?.name || extraTools.find(tool => tool.id === brush)?.name || bucketTool.name;
     byId('brush-library-name').textContent = label;
     byId('brush-library-name').title = label;
     paper.dataset.mirrorX = String(hasSize && (preferences.symmetry === 'lr' || preferences.symmetry === 'both'));
     paper.dataset.mirrorY = String(hasSize && (preferences.symmetry === 'tb' || preferences.symmetry === 'both'));
-    viewport.dataset.bucket = String(brush === 'bucket');
-    viewport.dataset.hand = String(space || brush === 'hand');
+    viewport.dataset.bucket = String(brush === 'bucket' && !selection.enabled);
+    viewport.dataset.hand = String(space || (brush === 'hand' && !selection.enabled));
     viewport.dataset.panning = String(gesture?.kind === 'pan');
+    selection.syncControls(busy);
   }
 
   function renderLayers() {
@@ -230,13 +254,15 @@ export function createStudio(callbacks) {
     paper.style.transform = 'translate(' + panX + 'px,' + (panY - 11) + 'px) translate(-50%, -50%) rotate(' + rotation + 'rad)';
     const degrees = Math.round(rotation * 180 / Math.PI);
     byId('zoom-fit').textContent = Math.max(1, Math.round(fitScale * zoom * 100)) + '%' + (degrees ? ' · ' + degrees + '°' : '');
+    selection.drawOverlay(fitScale * zoom);
   }
 
   function render() {
     cancelAnimationFrame(frame);
     if (!project || root.hidden) return;
     const shown = previewOpacity === undefined ? project : editLayer(project, project.activeLayer, {opacity: previewOpacity});
-    surface.render(shown, draft);
+    surface.render(shown, draft, selection.editing);
+    selection.drawOverlay(fitScale * zoom);
   }
 
   function queueRender() {
@@ -246,12 +272,12 @@ export function createStudio(callbacks) {
 
   async function updateThumbnail() {
     clearTimeout(previewTimer);
-    if (!project || draft) return;
+    if (!project || draft || selection.editing) return;
     const current = project;
     await save;
-    if (project !== current || draft || saveError) return;
+    if (project !== current || draft || saveError || selection.editing) return;
     await surface.ready(current);
-    if (project !== current || draft) return;
+    if (project !== current || draft || selection.editing) return;
     render();
     const blob = await surface.thumbnail();
     await callbacks.thumbnail(current, blob);
@@ -259,7 +285,10 @@ export function createStudio(callbacks) {
 
   function setProject(next) {
     exporter.reset();
+    if (gesture?.kind === 'selection') cancelGesture();
+    selection.clearRegion();
     project = revise(next);
+    referencePanel.sync(project.reference);
     const current = project;
     save = callbacks.save(current).then(() => {
       if (project === current && saveError) {
@@ -304,7 +333,8 @@ export function createStudio(callbacks) {
 
   function chooseTool(tool) {
     if (recipe()) priorBrush = brush;
-    cancelDraft();
+    cancelGesture();
+    selection.leave();
     brush = tool;
     const current = recipe();
     if (current && !current.erase) {
@@ -327,6 +357,7 @@ export function createStudio(callbacks) {
   }
 
   function cancelGesture() {
+    if (gesture?.kind === 'selection') selection.finish(gesture.drag, true);
     gesture = null;
     pointers.clear();
     cancelDraft();
@@ -416,6 +447,7 @@ export function createStudio(callbacks) {
   }
 
   function startPinch(pinch) {
+    if (gesture?.kind === 'selection') selection.finish(gesture.drag, true);
     cancelDraft();
     gesture = {...pinch, kind: 'pinch', zoom, rotation, pan: {x: panX, y: panY}};
   }
@@ -439,10 +471,17 @@ export function createStudio(callbacks) {
       return;
     }
     if (pointers.size) return;
-    if (space || brush === 'hand' || event.button === 1) {
+    if (space || (brush === 'hand' && !selection.enabled) || event.button === 1) {
       capture();
       gesture = {kind: 'pan', id, x, y, panX, panY};
       renderControls();
+      return;
+    }
+    if (selection.enabled) {
+      const point = pointFrom(event, false);
+      const drag = (selection.editing || inPaper(point)) && selection.start(point, fitScale * zoom);
+      if (drag || type === 'touch') capture();
+      if (drag) gesture = {kind: 'selection', id, drag};
       return;
     }
 
@@ -483,6 +522,8 @@ export function createStudio(callbacks) {
       opacity: options.opacity / 100 * (sourceBrush?.erase ? 1 : colorAlpha / 255), spacing: options.spacing / 100,
       seed: crypto.getRandomValues(new Uint32Array(1))[0], points: [point]
     };
+    const taper = sourceBrush && taperOptions(options);
+    if (taper) stroke.taper = taper;
     if (preferences.filled && isShape(stroke.brush)) stroke.filled = true;
     if (symmetry !== 'off') {
       stroke.mirror = {
@@ -530,6 +571,10 @@ export function createStudio(callbacks) {
       layout();
       return;
     }
+    if (gesture?.kind === 'selection' && gesture.id === event.pointerId) {
+      selection.move(gesture.drag, pointFrom(event, false));
+      return;
+    }
     if (draft?.id !== event.pointerId) return;
     const samples = event.getCoalescedEvents?.();
     (samples?.length ? samples : [event]).forEach(sample => appendSample(sample));
@@ -555,6 +600,10 @@ export function createStudio(callbacks) {
       const pinch = pinchFrame();
       if (pinch && pinch.pair !== gesture.pair) startPinch(pinch);
     }
+    if (gesture?.kind === 'selection' && gesture.id === event.pointerId) {
+      if (!cancelled) selection.move(gesture.drag, pointFrom(event, false));
+      selection.finish(gesture.drag, cancelled);
+    }
     if (draft?.id === event.pointerId) {
       if (!cancelled) {
         if (event.clientX || event.clientY) {
@@ -576,6 +625,7 @@ export function createStudio(callbacks) {
 
   function runEdit(message, transform) {
     if (operation) return;
+    cancelGesture();
     const original = project;
     const status = byId('operation-status');
     status.textContent = message;
@@ -595,22 +645,57 @@ export function createStudio(callbacks) {
     renderLayers();
   }
 
-  function insertLayer(layer) {
-    const layers = project.layers.slice();
-    layers.splice(layers.indexOf(activeLayer()) + 1, 0, layer);
-    change({...project, layers, activeLayer: layer.id});
+  function withLayer(current, layer) {
+    const layers = current.layers.slice();
+    const index = layers.findIndex(item => item.id === current.activeLayer);
+    layers.splice(index + 1, 0, layer);
+    return {...current, layers, activeLayer: layer.id};
   }
 
   function addLayer() {
     if (project.layers.length >= MAX_LAYERS) return;
-    insertLayer(makeLayer('Layer ' + (project.layers.length + 1)));
+    change(withLayer(project, makeLayer('Layer ' + (project.layers.length + 1))));
   }
 
   function duplicateLayer() {
     if (project.layers.length >= MAX_LAYERS) return;
     const layer = activeLayer();
-    insertLayer({...layer, id: uid(), name: layer.name.slice(0, 75) + ' copy', locked: false});
+    change(withLayer(project, {...layer, id: uid(), name: layer.name.slice(0, 75) + ' copy', locked: false}));
   }
+
+  function showReferences() {
+    callbacks.references({
+      reference: project.reference, visible: referencePanel.visible, canAddLayer: project.layers.length < MAX_LAYERS
+    }, action => {
+      if (action === 'toggle') referencePanel.toggle();
+      else if (action === 'remove') change({...project, reference: null});
+      else {
+        referenceRequest = {action, projectId: project.id};
+        referenceInput.click();
+      }
+    });
+  }
+
+  referenceInput.addEventListener('change', () => {
+    const request = referenceRequest;
+    referenceRequest = null;
+    const file = referenceInput.files[0];
+    referenceInput.value = '';
+    if (!file || !project || request?.projectId !== project.id || selection.editing) return;
+    const pin = request.action === 'pin';
+    if (!pin && project.layers.length >= MAX_LAYERS) return;
+    runEdit('Opening image…', async current => {
+      const asset = await readLocalImage(file, pin ? 1200 : current.width, pin ? 1200 : current.height);
+      if (pin) return {...current, reference: asset};
+      const {raster} = asset;
+      const layer = makeLayer(asset.name);
+      layer.strokes.push({
+        kind: 'image', raster, x: current.width / 2, y: current.height / 2,
+        width: raster.width, height: raster.height, angle: 0, flipX: false, flipY: false
+      });
+      return withLayer(current, layer);
+    });
+  });
 
   function merge(mode) {
     const selected = layersToMerge(project, mode);
@@ -658,27 +743,33 @@ export function createStudio(callbacks) {
   opacityInput.addEventListener('change', savePreferences);
   const layerOpacity = byId('layer-opacity');
   layerOpacity.addEventListener('input', () => {
-    if (operation) return;
+    if (operation || selection.editing) return;
     previewOpacity = Number(layerOpacity.value) / 100;
     byId('layer-opacity-value').value = layerOpacity.value + '%';
     queueRender();
   });
   layerOpacity.addEventListener('change', () => {
     previewOpacity = undefined;
-    if (operation) return;
+    if (operation || selection.editing) return;
     change(editLayer(project, project.activeLayer, {opacity: Number(layerOpacity.value) / 100}));
   });
 
   root.addEventListener('click', event => {
     const button = event.target.closest('[data-studio]');
     if (!button || !project || operation) return;
+    const action = button.dataset.studio;
+    if (action === 'selection' || gesture?.kind === 'selection') cancelGesture();
+    if (selection.action(action)) return;
+    if (selection.editing && !viewActions.includes(action)) return;
     const layer = project.layers.find(value => value.id === button.dataset.layer);
-    switch (button.dataset.studio) {
-      case 'back': callbacks.close(); break;
+    switch (action) {
+      case 'back': if (!selection.cancel()) callbacks.close(); break;
       case 'undo': step(undo, redo); break;
       case 'redo': step(redo, undo); break;
       case 'document': callbacks.settings(project, change); break;
       case 'export': callbacks.export(project, exporter.encode); break;
+      case 'reference': showReferences(); break;
+      case 'hide-reference': referencePanel.hide(); break;
       case 'brush-library': listBrushes(); break;
       case 'tool-settings': showToolSettings(); break;
       case 'tool': chooseTool(button.dataset.tool); break;
@@ -709,26 +800,41 @@ export function createStudio(callbacks) {
   });
 
   function shortcut(event) {
-    if (!project || operation || byId('app-dialog').open || event.target.matches('input, select, textarea, [contenteditable]')) return;
+    if (!project || operation || byId('app-dialog').open) return;
     const key = event.key.toLowerCase();
+    if (key === 'escape' && selection.enabled) {
+      cancelGesture();
+      selection.cancel();
+      return;
+    }
+    if (event.target.matches('input, select, textarea, [contenteditable]')) return;
+    const command = event.ctrlKey || event.metaKey;
+    if ((command ? ['c', 'x', 'v'] : ['delete', 'backspace', 'enter']).includes(key) &&
+        !(key === 'enter' && event.target.closest('button')) && selection.shortcut(key)) {
+      event.preventDefault();
+      return;
+    }
     if (key === ' ' && !event.target.closest('button')) {
       event.preventDefault();
       space = true;
       renderControls();
-    } else if ((event.ctrlKey || event.metaKey) && (key === 'z' || key === 'y')) {
+    } else if (command && (key === 'z' || key === 'y')) {
       event.preventDefault();
-      if (key === 'y' || event.shiftKey) step(redo, undo);
+      if (selection.editing) { cancelGesture(); selection.cancel(); }
+      else if (key === 'y' || event.shiftKey) step(redo, undo);
       else step(undo, redo);
-    } else if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+    } else if (!command && !event.altKey) {
+      if (key === '[') rotateBy(-Math.PI / 12);
+      if (key === ']') rotateBy(Math.PI / 12);
+      if (key === '0') fit();
+      if (selection.editing) return;
       if (key === 'b') chooseTool(preferences.lastBrush);
       if (key === 'e') chooseTool('eraser');
       if (key === 'g') chooseTool('bucket');
       if (key === 'h') chooseTool('hand');
       if (key === 'i') chooseTool('picker');
       if (key === 'c') showColors();
-      if (key === '[') rotateBy(-Math.PI / 12);
-      if (key === ']') rotateBy(Math.PI / 12);
-      if (key === '0') fit();
+      if (key === 's') { cancelGesture(); selection.action('selection'); }
     }
   }
 
@@ -772,7 +878,9 @@ export function createStudio(callbacks) {
       colorAlpha = preferences.colorAlpha;
     },
     show(value) {
+      selection.leave();
       project = value;
+      referencePanel.sync(project.reference);
       saveError = null;
       save = Promise.resolve();
       undo.length = redo.length = 0;
@@ -796,10 +904,19 @@ export function createStudio(callbacks) {
       exporter.reset();
       clearTimeout(previewTimer);
       cancelGesture();
+      selection.leave();
+      referencePanel.sync(null);
+      referenceRequest = null;
       cancelAnimationFrame(frame);
       root.hidden = true;
       surface.reset();
       project = null;
+    },
+    cancelSelection() {
+      if (operation) return true;
+      if (!selection.enabled) return false;
+      cancelGesture();
+      return selection.cancel();
     },
     closeLayerPanel() {
       if (panel.hidden) return false;

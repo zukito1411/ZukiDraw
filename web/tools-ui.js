@@ -1,5 +1,6 @@
 import {escapeHtml as esc, icon} from './icons.js';
 import {isShape, paintStroke} from './paint.js';
+import {MAX_TAPER, taperOptions} from './taper.js';
 
 function preview(canvas, profile) {
   const {options} = profile;
@@ -17,7 +18,7 @@ function preview(canvas, profile) {
   paintStroke(context, {
     brush: profile.base, points, seed: 3875, color: '#9f512f',
     size: Math.min(canvas.height * 0.68, Math.max(2.5, options.size * 0.53)),
-    spacing: options.spacing / 100, opacity: options.opacity / 100
+    spacing: options.spacing / 100, opacity: options.opacity / 100, taper: taperOptions(options, 0.53)
   });
 }
 
@@ -72,6 +73,11 @@ export function toolSettingsDialog(formDialog, state, applySettings, addPreset) 
     '<div class="field-row">' + numberField('smoothing', 'Smoothing (%)', options.smoothing, 0, 85) +
     (recipe.engine === 'round' ? '' : numberField('spacing', 'Spacing (%)', options.spacing, 50, 200)) + '</div>' +
     checkbox('pressure', 'Use pen pressure', options.pressure) : '';
+  const taper = recipe ?
+    '<fieldset class="taper-settings"><legend>Stroke taper</legend><div class="field-row">' +
+    numberField('taperStart', 'Start taper (px)', options.taperStart, 0, MAX_TAPER) +
+    numberField('taperEnd', 'End taper (px)', options.taperEnd, 0, MAX_TAPER) + '</div>' +
+    numberField('tipWidth', 'Tip width (%)', options.tipWidth, 0, 100) + '</fieldset>' : '';
   const fillControls = bucket ?
     '<div class="field-row">' + numberField('tolerance', 'Color tolerance (%)', fill.tolerance, 0, 100) +
     numberField('opacity', 'Opacity (%)', options.opacity, 1, 100) + '</div>' +
@@ -92,6 +98,8 @@ export function toolSettingsDialog(formDialog, state, applySettings, addPreset) 
       options: {
         size: value('size', options.size), opacity: value('opacity', options.opacity),
         spacing: value('spacing', options.spacing), smoothing: value('smoothing', options.smoothing),
+        taperStart: value('taperStart', options.taperStart), taperEnd: value('taperEnd', options.taperEnd),
+        tipWidth: value('tipWidth', options.tipWidth),
         pressure: recipe ? data.has('pressure') : options.pressure
       },
       fill: bucket ? {
@@ -106,7 +114,7 @@ export function toolSettingsDialog(formDialog, state, applySettings, addPreset) 
 
   const form = formDialog(bucket ? 'Fill bucket settings' : recipe ? recipe.name + ' settings' : 'Drawing settings',
     (recipe ? '<canvas class="brush-sample settings-sample" width="320" height="48" aria-hidden="true"></canvas>' : '') +
-    brushControls + advanced + fillControls + aids +
+    brushControls + advanced + taper + fillControls + aids +
     (addPreset ? '<button type="button" class="button quiet save-brush" data-save-brush>' + icon('plus') + 'Save as brush</button>' : ''),
     'Apply settings', element => applySettings(read(element)));
   if (recipe) {

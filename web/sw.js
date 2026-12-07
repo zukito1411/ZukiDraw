@@ -1,9 +1,10 @@
-const cacheName = 'zukidraw-app-v4';
+const cacheName = 'zukidraw-app-v5';
 const shell = [
   './', './index.html', './style.css', './studio.css', './app.js', './model.js',
   './paint.js', './studio.js', './storage.js', './download.js', './icons.js',
   './brushes.js', './fill.js', './tools-ui.js', './colors.js', './colors-ui.js', './colors.css',
   './viewport.js', './export.js', './export-worker.js',
+  './taper.js', './edit-geometry.js', './selection.js', './rasters.js', './reference.js',
   './manifest.webmanifest', './assets/studio-art.webp', './assets/icon-192.png', './assets/icon-512.png',
   './assets/backdrop-studio.webp', './assets/backdrop-manga.webp', './assets/backdrop-museum.webp'
 ];
