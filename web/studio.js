@@ -22,12 +22,14 @@ const quickBrushes = ['ink', 'pencil', 'marker', 'eraser'].map(brushProfile);
 const swatches = ['#272923', '#ffffff', '#643d34', '#e2723c', '#e7af48', '#38947d', '#579fe4', '#a773c6'];
 const byId = id => document.getElementById(id);
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
-const viewActions = ['back', 'zoom-out', 'zoom-in', 'rotate-left', 'rotate-right', 'fit', 'hide-reference'];
+const viewActions = ['back', 'zoom-out', 'zoom-in', 'rotate-left', 'rotate-right', 'fit', 'grid', 'hide-reference'];
 
 export function createStudio(callbacks) {
   const root = byId('studio');
   const viewport = byId('viewport');
   const paper = byId('paper');
+  const grid = byId('canvas-grid');
+  const gridButton = root.querySelector('[data-studio="grid"]');
   const surface = new Surface(byId('canvas'), error => {
     if (error) callbacks.notify('An image layer could not be displayed.');
     else queueRender();
@@ -51,7 +53,7 @@ export function createStudio(callbacks) {
   let preferences = {
     options: {}, custom: [], lastBrush: 'ink', color, colorAlpha, palette: [], recent: [],
     fill: {tolerance: 12, sampleVisible: true, contiguous: true},
-    symmetry: 'off', filled: false
+    symmetry: 'off', filled: false, showGrid: false
   };
   let space = false;
   let zoom = 1;
@@ -191,6 +193,8 @@ export function createStudio(callbacks) {
     const label = current?.name || extraTools.find(tool => tool.id === brush)?.name || bucketTool.name;
     byId('brush-library-name').textContent = label;
     byId('brush-library-name').title = label;
+    grid.hidden = !preferences.showGrid;
+    gridButton.setAttribute('aria-pressed', String(preferences.showGrid));
     paper.dataset.mirrorX = String(hasSize && (preferences.symmetry === 'lr' || preferences.symmetry === 'both'));
     paper.dataset.mirrorY = String(hasSize && (preferences.symmetry === 'tb' || preferences.symmetry === 'both'));
     viewport.dataset.bucket = String(brush === 'bucket' && !selection.enabled);
@@ -249,12 +253,16 @@ export function createStudio(callbacks) {
     const roomWidth = Math.max(1, width - 28);
     const roomHeight = Math.max(1, height - 54);
     fitScale = Math.min(roomWidth / project.width, roomHeight / project.height, 3);
-    paper.style.width = project.width * fitScale * zoom + 'px';
-    paper.style.height = project.height * fitScale * zoom + 'px';
+    const scale = fitScale * zoom;
+    paper.style.width = project.width * scale + 'px';
+    paper.style.height = project.height * scale + 'px';
     paper.style.transform = 'translate(' + panX + 'px,' + (panY - 11) + 'px) translate(-50%, -50%) rotate(' + rotation + 'rad)';
+    // Use whole canvas pixels and skip every other line if the grid gets too dense.
+    const gridCell = 2 ** Math.ceil(Math.log2(Math.max(project.width / 24, project.height / 24, 8 / scale)));
+    paper.style.setProperty('--grid-spacing', gridCell * scale + 'px');
     const degrees = Math.round(rotation * 180 / Math.PI);
-    byId('zoom-fit').textContent = Math.max(1, Math.round(fitScale * zoom * 100)) + '%' + (degrees ? ' · ' + degrees + '°' : '');
-    selection.drawOverlay(fitScale * zoom);
+    byId('zoom-fit').textContent = Math.max(1, Math.round(scale * 100)) + '%' + (degrees ? ' · ' + degrees + '°' : '');
+    selection.drawOverlay(scale);
   }
 
   function render() {
@@ -780,6 +788,11 @@ export function createStudio(callbacks) {
       case 'rotate-left': rotateBy(-Math.PI / 12); break;
       case 'rotate-right': rotateBy(Math.PI / 12); break;
       case 'fit': fit(); break;
+      case 'grid':
+        preferences.showGrid = !preferences.showGrid;
+        renderControls();
+        savePreferences();
+        break;
       case 'layers': setLayers(panel.hidden); break;
       case 'add-layer': addLayer(); break;
       case 'duplicate-layer': duplicateLayer(); break;
@@ -870,7 +883,8 @@ export function createStudio(callbacks) {
           contiguous: saved.fill?.contiguous !== false
         },
         symmetry: ['lr', 'tb', 'both'].includes(saved.symmetry) ? saved.symmetry : 'off',
-        filled: saved.filled === true
+        filled: saved.filled === true,
+        showGrid: saved.showGrid === true
       };
       brush = recipe(preferences.lastBrush) ? preferences.lastBrush : 'ink';
       priorBrush = brush;

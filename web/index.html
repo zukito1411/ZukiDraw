@@ -84,6 +84,7 @@
         <div class="canvas-tools" role="group" aria-label="Canvas tools">
           <button class="button quiet" data-studio="selection" aria-pressed="false"><i data-icon="select"></i>Select</button>
           <button class="button quiet" data-studio="transform" hidden><i data-icon="expand"></i>Transform</button>
+          <button class="button quiet" data-studio="grid" aria-pressed="false" title="Toggle canvas grid"><i data-icon="collection"></i>Grid</button>
           <button class="button quiet reference-button" data-studio="reference" aria-haspopup="dialog" aria-controls="app-dialog"><i data-icon="image"></i><span id="reference-button-label">Add reference</span></button>
         </div>
         <div id="selection-controls" class="selection-controls" hidden>
@@ -117,6 +118,7 @@
           <div id="viewport" class="viewport" aria-label="Canvas area">
             <div id="paper" class="paper">
               <canvas id="canvas" role="img" aria-label="Drawing canvas"></canvas>
+              <div id="canvas-grid" class="canvas-grid" aria-hidden="true" hidden></div>
               <span class="mirror-guide vertical-guide" aria-hidden="true"></span>
               <span class="mirror-guide horizontal-guide" aria-hidden="true"></span>
               <svg id="selection-overlay" class="selection-overlay" aria-hidden="true" hidden>
