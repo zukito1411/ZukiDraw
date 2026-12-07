@@ -67,8 +67,9 @@ export function toolSettingsDialog(formDialog, state, applySettings, addPreset) 
   const bucket = tool === 'bucket';
   const shape = isShape(tool);
   const brushControls = recipe || shape ?
-    '<div class="field-row">' + numberField('size', 'Size (px)', options.size, 1, 256) +
-    numberField('opacity', 'Opacity (%)', options.opacity, 1, 100) + '</div>' : '';
+    '<div class="field-row brush-size-fields">' + numberField('size', 'Size (px)', options.size, 1, 256) +
+    numberField('opacity', 'Opacity (%)', options.opacity, 1, 100) +
+    '<div class="brush-size-sample" aria-hidden="true"><span class="brush-size-ring"></span></div></div>' : '';
   const advanced = recipe ?
     '<div class="field-row">' + numberField('smoothing', 'Smoothing (%)', options.smoothing, 0, 85) +
     (recipe.engine === 'round' ? '' : numberField('spacing', 'Spacing (%)', options.spacing, 50, 200)) + '</div>' +
@@ -117,6 +118,15 @@ export function toolSettingsDialog(formDialog, state, applySettings, addPreset) 
     brushControls + advanced + taper + fillControls + aids +
     (addPreset ? '<button type="button" class="button quiet save-brush" data-save-brush>' + icon('plus') + 'Save as brush</button>' : ''),
     'Apply settings', element => applySettings(read(element)));
+  if (brushControls) {
+    const size = form.elements.size;
+    const ring = form.querySelector('.brush-size-ring');
+    const updateSize = () => {
+      if (size.validity.valid) ring.style.setProperty('--brush-diameter', size.valueAsNumber / 4 + 'px');
+    };
+    size.addEventListener('input', updateSize);
+    updateSize();
+  }
   if (recipe) {
     const sample = form.querySelector('.settings-sample');
     let frame;

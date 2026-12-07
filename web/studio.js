@@ -23,6 +23,9 @@ const swatches = ['#272923', '#ffffff', '#643d34', '#e2723c', '#e7af48', '#38947
 const byId = id => document.getElementById(id);
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const viewActions = ['back', 'zoom-out', 'zoom-in', 'rotate-left', 'rotate-right', 'fit', 'grid', 'hide-reference'];
+const selectionToolNames = new Map([
+  ['selection', 'Select'], ['rectangle-select', 'Rectangular selection'], ['lasso-select', 'Lasso']
+]);
 
 export function createStudio(callbacks) {
   const root = byId('studio');
@@ -42,10 +45,13 @@ export function createStudio(callbacks) {
   const redo = [];
   const pointers = new Map();
   const brushSize = byId('brush-size');
+  const brushSizePreview = byId('brush-size-preview');
+  const toolFeedback = byId('tool-feedback');
   const colorButton = byId('brush-color');
   const opacityInput = byId('brush-opacity');
   let project, draft, gesture, frame, previewTimer, panelKey, previewOpacity, saveError;
   let operation, referenceRequest;
+  let sizePointer, sizePreviewTimer, toolFeedbackTimer;
   let brush = 'ink';
   let priorBrush = 'ink';
   let color = swatches[0];
@@ -103,6 +109,40 @@ export function createStudio(callbacks) {
     return recipe(id)?.options || brushOptions({size: 12}, preferences.options[id]);
   }
 
+  function toolName(current) {
+    return current?.name || extraTools.find(tool => tool.id === brush)?.name || bucketTool.name;
+  }
+
+  function showToolName(name) {
+    clearTimeout(toolFeedbackTimer);
+    toolFeedback.textContent = name;
+    if (name) toolFeedbackTimer = setTimeout(() => { toolFeedback.textContent = ''; }, 1200);
+  }
+
+  function updateSizePreview(scale) {
+    brushSizePreview.style.setProperty('--brush-diameter', brushSize.valueAsNumber * scale + 'px');
+  }
+
+  function hideSizePreview() {
+    clearTimeout(sizePreviewTimer);
+    sizePointer = undefined;
+    brushSizePreview.hidden = true;
+  }
+
+  function showSizePreview() {
+    if (!project || brushSize.disabled) return;
+    clearTimeout(sizePreviewTimer);
+    updateSizePreview(fitScale * zoom);
+    brushSizePreview.hidden = false;
+    if (sizePointer === undefined) sizePreviewTimer = setTimeout(hideSizePreview, 1000);
+  }
+
+  function endSizeDrag(event) {
+    if (event.pointerId !== sizePointer) return;
+    sizePointer = undefined;
+    showSizePreview();
+  }
+
   function savePreferences() {
     callbacks.saveTools(preferences).catch(() => callbacks.notify('Could not save tool preferences.'));
   }
@@ -139,6 +179,7 @@ export function createStudio(callbacks) {
       preferences.filled = next.filled;
       savePreferences();
       renderControls();
+      if (next.options.size !== values.options.size) showSizePreview();
     };
     callbacks.toolSettings(values, apply, current ? next => {
       callbacks.rename('Save custom brush', current.name.slice(0, 75) + ' copy', name => {
@@ -190,7 +231,7 @@ export function createStudio(callbacks) {
     root.querySelector('.studio-footer').inert = editing;
     byId('tool-rail').inert = editing;
     panel.inert = editing;
-    const label = current?.name || extraTools.find(tool => tool.id === brush)?.name || bucketTool.name;
+    const label = toolName(current);
     byId('brush-library-name').textContent = label;
     byId('brush-library-name').title = label;
     grid.hidden = !preferences.showGrid;
@@ -262,6 +303,7 @@ export function createStudio(callbacks) {
     paper.style.setProperty('--grid-spacing', gridCell * scale + 'px');
     const degrees = Math.round(rotation * 180 / Math.PI);
     byId('zoom-fit').textContent = Math.max(1, Math.round(scale * 100)) + '%' + (degrees ? ' · ' + degrees + '°' : '');
+    if (!brushSizePreview.hidden) updateSizePreview(scale);
     selection.drawOverlay(scale);
   }
 
@@ -350,6 +392,14 @@ export function createStudio(callbacks) {
       savePreferences();
     }
     renderControls();
+    showToolName(toolName(current));
+  }
+
+  function selectAction(action) {
+    if (!selection.action(action)) return false;
+    const name = selectionToolNames.get(action);
+    if (name) showToolName(selection.enabled ? name : toolName(recipe()));
+    return true;
   }
 
   function setColor(value, alpha = 255) {
@@ -368,6 +418,7 @@ export function createStudio(callbacks) {
     if (gesture?.kind === 'selection') selection.finish(gesture.drag, true);
     gesture = null;
     pointers.clear();
+    hideSizePreview();
     cancelDraft();
     renderControls();
   }
@@ -462,6 +513,7 @@ export function createStudio(callbacks) {
 
   function pointerDown(event) {
     if (!project || operation || root.hidden || (event.button !== 0 && event.button !== 1 && event.button !== 5)) return;
+    hideSizePreview();
     const {pointerId: id, clientX: x, clientY: y, pointerType: type} = event;
     if (type === 'touch' && [...pointers.values()].some(point => point.type === 'pen')) return;
     event.preventDefault();
@@ -634,6 +686,7 @@ export function createStudio(callbacks) {
   function runEdit(message, transform) {
     if (operation) return;
     cancelGesture();
+    showToolName('');
     const original = project;
     const status = byId('operation-status');
     status.textContent = message;
@@ -739,9 +792,20 @@ export function createStudio(callbacks) {
     zoomAbout(clamp(zoom * Math.exp(-shift * 0.003), 0.25, 12), centeredPoint(event.clientX, event.clientY));
   }, {passive: false});
   new ResizeObserver(layout).observe(viewport);
+  brushSize.addEventListener('pointerdown', event => {
+    if (sizePointer !== undefined || event.button !== 0 || brushSize.disabled) return;
+    sizePointer = event.pointerId;
+    showSizePreview();
+  });
+  brushSize.addEventListener('lostpointercapture', endSizeDrag);
+  window.addEventListener('pointerup', endSizeDrag);
+  window.addEventListener('pointercancel', event => {
+    if (event.pointerId === sizePointer) hideSizePreview();
+  });
   brushSize.addEventListener('input', () => {
-    setOptions({size: Number(brushSize.value)});
+    setOptions({size: brushSize.valueAsNumber});
     byId('size-value').value = brushSize.value + ' px';
+    showSizePreview();
   });
   opacityInput.addEventListener('input', () => {
     setOptions({opacity: Number(opacityInput.value)});
@@ -767,7 +831,7 @@ export function createStudio(callbacks) {
     if (!button || !project || operation) return;
     const action = button.dataset.studio;
     if (action === 'selection' || gesture?.kind === 'selection') cancelGesture();
-    if (selection.action(action)) return;
+    if (selectAction(action)) return;
     if (selection.editing && !viewActions.includes(action)) return;
     const layer = project.layers.find(value => value.id === button.dataset.layer);
     switch (action) {
@@ -847,7 +911,7 @@ export function createStudio(callbacks) {
       if (key === 'h') chooseTool('hand');
       if (key === 'i') chooseTool('picker');
       if (key === 'c') showColors();
-      if (key === 's') { cancelGesture(); selection.action('selection'); }
+      if (key === 's') { cancelGesture(); selectAction('selection'); }
     }
   }
 
@@ -861,6 +925,7 @@ export function createStudio(callbacks) {
     if (!project) return;
     space = false;
     cancelGesture();
+    showToolName('');
   });
 
   return {
@@ -918,6 +983,7 @@ export function createStudio(callbacks) {
       exporter.reset();
       clearTimeout(previewTimer);
       cancelGesture();
+      showToolName('');
       selection.leave();
       referencePanel.sync(null);
       referenceRequest = null;

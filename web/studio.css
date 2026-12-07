@@ -92,6 +92,20 @@
   border: 1px solid var(--line); border-radius: 8px;
 }
 .taper-settings legend { color: var(--muted); font-size: 13px; font-weight: 650; padding-inline: 4px; }
+.brush-size-fields { grid-template-columns: repeat(2, minmax(0, 1fr)) 70px; }
+.brush-size-sample {
+  display: grid; place-items: center; height: 70px;
+  border: 1px solid var(--line); border-radius: 8px; background: #f5eadd;
+}
+.brush-size-ring {
+  width: max(3px, var(--brush-diameter, 3px)); aspect-ratio: 1;
+  border: 1px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #161814;
+  pointer-events: none;
+}
+.canvas-size-preview {
+  position: absolute; top: 50%; left: max(50%, calc(var(--brush-diameter) / 2 + 10px));
+  transform: translate(-50%, -50%);
+}
 .viewport {
   position: absolute; inset: 0; touch-action: none; overflow: hidden; user-select: none; cursor: crosshair;
   isolation: isolate;
@@ -116,11 +130,16 @@
 .vertical-guide { top: 0; bottom: 0; left: 50%; border-left: 1px dashed #a74622; }
 .horizontal-guide { left: 0; right: 0; top: 50%; border-top: 1px dashed #a74622; }
 .paper[data-mirror-x="true"] .vertical-guide, .paper[data-mirror-y="true"] .horizontal-guide { display: block; }
-.operation-status {
+.operation-status, .tool-feedback {
   position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 4;
   border: 1px solid var(--line); border-radius: 8px; padding: 9px 13px;
   background: var(--panel); color: var(--ink); white-space: nowrap; font-size: 13px;
 }
+.tool-feedback {
+  pointer-events: none; width: max-content; max-width: min(320px, calc(100% - 24px));
+  white-space: normal; overflow-wrap: anywhere; text-align: center;
+}
+.tool-feedback:empty { opacity: 0; }
 .studio[data-processing="true"] .viewport { cursor: progress; }
 
 .zoom-control {
