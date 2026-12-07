@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#fbf5ed">
+  <meta name="color-scheme" content="light dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; worker-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'">
+  <meta name="description" content="An offline drawing studio and art library for your phone or tablet.">
+  <title>ZukiDraw</title>
+  <link rel="icon" type="image/png" href="./assets/icon-192.png">
+  <link rel="apple-touch-icon" href="./assets/icon-192.png">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./studio.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body data-theme="gallery">
+  <section id="library" aria-label="Art library">
+    <header class="app-header">
+      <div class="header-inner">
+        <div class="brand"><img src="./assets/icon-192.png" width="42" height="42" alt=""><span>Zuki<span class="brand-accent">Draw</span></span></div>
+        <div class="header-actions">
+          <button class="button quiet" data-action="import" title="Import an editable ZukiDraw project"><i data-icon="upload"></i><span>Import</span></button>
+          <button class="button quiet" data-action="themes" title="Gallery themes"><i data-icon="palette"></i><span>Themes</span></button>
+        </div>
+      </div>
+    </header>
+    <div class="library-layout">
+      <aside class="collections" aria-label="Collections">
+        <div class="collection-head">
+          <h2>Collections</h2>
+          <button class="icon-button" data-action="add-collection" aria-label="New collection" title="New collection"><i data-icon="plus"></i></button>
+        </div>
+        <nav id="collection-list" aria-label="Filter artwork by collection"></nav>
+        <p class="collection-hint">Move artwork into a collection from its menu.</p>
+      </aside>
+      <main class="library-main">
+        <section id="hero" class="hero" aria-labelledby="hero-title">
+          <div class="hero-illustration">
+            <img src="./assets/studio-art.webp" alt="" width="480" height="960" fetchpriority="high">
+          </div>
+          <div class="hero-content">
+            <p class="hero-kicker">Your drawing studio</p>
+            <h1 id="hero-title">Make it yours.</h1>
+            <p>A blank canvas for whatever you imagine.</p>
+            <button class="button primary" data-action="new"><i data-icon="plus"></i>New canvas<i class="hero-arrow" data-icon="arrow"></i></button>
+          </div>
+        </section>
+        <section id="quick-start" class="library-section" aria-labelledby="quick-start-title">
+          <h2 id="quick-start-title">Canvas presets</h2>
+          <div id="quick-presets" class="preset-grid"></div>
+        </section>
+        <section class="library-section shelf" aria-labelledby="shelf-title">
+          <div class="shelf-heading">
+            <div class="shelf-name">
+              <h2 id="shelf-title">All artwork</h2>
+              <button id="collection-edit" class="icon-button" data-action="edit-collection" aria-label="Edit collection" title="Edit collection" hidden><i data-icon="edit"></i></button>
+            </div>
+            <label class="search"><i data-icon="search"></i><input id="search" type="search" placeholder="Find artwork" aria-label="Find artwork" maxlength="80"></label>
+          </div>
+          <div id="artwork-grid" class="artwork-grid"></div>
+          <div id="shelf-empty" class="empty-shelf" role="status"></div>
+        </section>
+      </main>
+    </div>
+  </section>
+
+  <section id="studio" class="studio" aria-label="Drawing editor" hidden>
+    <header class="studio-header">
+      <button class="icon-button" data-studio="back" aria-label="Back to artwork" title="Back to artwork"><i data-icon="back"></i></button>
+      <button class="document-title" data-studio="document" title="Canvas settings"><span id="document-title">Untitled</span><span id="document-info"></span></button>
+      <div class="studio-header-actions">
+        <button class="icon-button" data-studio="undo" aria-label="Undo" title="Undo (Ctrl+Z)"><i data-icon="undo"></i></button>
+        <button class="icon-button" data-studio="redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)"><i data-icon="redo"></i></button>
+        <button class="icon-button" data-studio="layers" aria-label="Layers" title="Layers" aria-controls="layers-panel" aria-expanded="false"><i data-icon="layers"></i></button>
+        <button class="button primary export-button" data-studio="export" aria-label="Export artwork"><i data-icon="download"></i><span>Export</span></button>
+      </div>
+    </header>
+    <div class="studio-body">
+      <div id="tool-rail" class="tool-rail" role="group" aria-label="Brushes and drawing tools"></div>
+      <div class="studio-canvas-area">
+        <div id="viewport" class="viewport" aria-label="Canvas area">
+          <div id="paper" class="paper"><canvas id="canvas" role="img" aria-label="Drawing canvas"></canvas></div>
+        </div>
+        <div class="zoom-control" role="group" aria-label="Canvas zoom">
+          <button class="icon-button" data-studio="zoom-out" aria-label="Zoom out"><i data-icon="minus"></i></button>
+          <button id="zoom-fit" class="fit-button" data-studio="fit" aria-label="Fit canvas" title="Fit canvas">100%</button>
+          <button class="icon-button" data-studio="zoom-in" aria-label="Zoom in"><i data-icon="plus"></i></button>
+        </div>
+      </div>
+      <aside id="layers-panel" class="layers-panel" aria-labelledby="layers-title" hidden>
+        <div class="layers-head">
+          <h2 id="layers-title">Layers</h2>
+          <button class="icon-button" data-studio="add-layer" aria-label="Add layer" title="Add layer"><i data-icon="plus"></i></button>
+          <button class="icon-button" data-studio="layers" aria-label="Close layers" title="Close layers"><i data-icon="close"></i></button>
+        </div>
+        <div id="layer-list" class="layer-list"></div>
+        <div class="layer-tools" role="group" aria-label="Selected layer actions">
+          <button class="icon-button" data-studio="layer-up" aria-label="Move layer up" title="Move layer up"><i data-icon="up"></i></button>
+          <button class="icon-button" data-studio="layer-down" aria-label="Move layer down" title="Move layer down"><i data-icon="down"></i></button>
+          <button class="icon-button" data-studio="rename-layer" aria-label="Rename layer" title="Rename layer"><i data-icon="edit"></i></button>
+          <button class="icon-button" data-studio="delete-layer" aria-label="Delete layer" title="Delete layer"><i data-icon="trash"></i></button>
+        </div>
+        <label class="range-row opacity-layer">Layer opacity <output id="layer-opacity-value">100%</output><input id="layer-opacity" type="range" min="0" max="100" value="100"></label>
+      </aside>
+    </div>
+    <footer class="studio-footer">
+      <div class="color-tools">
+        <label class="color-chip" title="Custom brush color"><span class="sr-only">Custom brush color</span><input id="brush-color" type="color" value="#272923"></label>
+        <div id="swatches" class="swatches" role="group" aria-label="Color swatches"></div>
+      </div>
+      <label class="range-row brush-range">Size <output id="size-value">12 px</output><input id="brush-size" type="range" min="1" max="256" value="12"></label>
+      <label class="range-row brush-range">Opacity <output id="opacity-value">100%</output><input id="brush-opacity" type="range" min="1" max="100" value="100"></label>
+    </footer>
+  </section>
+
+  <dialog id="app-dialog" aria-labelledby="dialog-title"><div id="dialog-content"></div></dialog>
+  <input id="import-file" type="file" accept=".zukidraw,.json,application/json" hidden>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <noscript>Enable JavaScript to open ZukiDraw.</noscript>
+</body>
+</html>

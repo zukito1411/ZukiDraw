@@ -1,0 +1,12 @@
+{
+  "name": "zukidraw",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "check": "for file in web/*.js; do node --check \"$file\" || exit 1; done",
+    "start": "python3 -m http.server 8000 --directory web"
+  },
+  "engines": {"node": ">=22"}
+}
