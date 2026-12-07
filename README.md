@@ -1,0 +1,33 @@
+# ZukiDraw
+
+ZukiDraw is an offline drawing studio and art library for Android phones and tablets. [Download the signed APK](https://github.com/zukito1411/ZukiDraw/releases/latest).
+
+## Drawing
+
+- Start from a square, portrait, landscape, phone, A4 or small preset, or enter a width and height from 16 to 4096 pixels.
+- Use the ink pen, graphite, marker, watercolor, airbrush and eraser with adjustable size, opacity and color. Compatible pens vary stroke width by pressure. There are also line, rectangle and ellipse tools and an eyedropper.
+- Pinch to zoom and pan with two fingers, or use the hand tool. Tap the zoom percentage to fit the canvas. Keyboard shortcuts include B for ink, E for eraser, H for pan, I for the eyedropper, 0 to fit, and Ctrl/Cmd+Z or Ctrl/Cmd+Shift+Z for undo and redo.
+- Add up to 12 layers. Name, reorder, hide, lock or adjust their opacity. Undo and redo apply to the current editing session.
+- Export at the original pixel dimensions as PNG, WebP or JPG. PNG and WebP support transparent backgrounds. Save an editable .zukidraw file to keep the layers and strokes intact and import it on another device.
+
+## Library
+
+Drawings save to this device as you work. Use the artwork menu to move a draft to a collection, rename it or make a copy. On desktop you can also drag an artwork card onto a collection. Choose Art gallery, Manga, Comics, Old book or Museum to change how the collection is displayed.
+
+Artwork is stored in the app's local storage. Export editable project files before uninstalling or moving devices.
+
+## Development
+
+The same bundled editor runs in Android WebView and a modern browser. Use an up-to-date Android System WebView. The Android app has no internet permission. It uses the system file picker to open and save projects and images.
+
+Run `npm test` and `npm run check`. For a browser preview, run `npm start` and open `http://localhost:8000`. Browser installation and offline caching are available when served over HTTPS or localhost.
+
+To build the unsigned APK locally, set ANDROID_HOME to an SDK with Android 35 and build tools 36.0.0, install JDK 21, then run `bash scripts/build-android.sh`.
+
+## Releases
+
+Every push to `main` runs the checks and generates a signed release APK. The build uses the GitHub Actions run number for Android versionCode and the 1.0.x version.
+
+The release workflow follows the other Zuki Android projects' permanent-key strategy. An initial release can use the four repository secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD. Without those secrets, the workflow generates a ZukiDraw key and retains it in a private draft signing backup. Keep any signing backup private and separate from published releases. Future releases reuse and verify the same certificate.
+
+The workflow publishes the APK with its source commit and signing certificate SHA-256. After a successful publish it keeps the five newest ZukiDraw APK releases and prunes older published APK releases.
