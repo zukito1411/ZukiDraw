@@ -120,7 +120,10 @@
     </div>
     <footer class="studio-footer">
       <div class="color-tools">
-        <button id="brush-color" class="color-chip checker-color" data-studio="color" aria-label="Color workspace" title="Color workspace"><i></i></button>
+        <button id="brush-color" class="button color-edit-button" data-studio="color" aria-haspopup="dialog" aria-controls="app-dialog">
+          <span class="color-edit-preview checker-color" aria-hidden="true"></span>
+          Edit color
+        </button>
         <div id="swatches" class="swatches" role="group" aria-label="Color swatches"></div>
       </div>
       <label class="range-row brush-range">Size <output id="size-value">12 px</output><input id="brush-size" type="range" min="1" max="256" value="12"></label>

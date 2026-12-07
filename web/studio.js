@@ -33,7 +33,7 @@ export function createStudio(callbacks) {
   const redo = [];
   const pointers = new Map();
   const brushSize = byId('brush-size');
-  const colorChip = byId('brush-color');
+  const colorButton = byId('brush-color');
   const opacityInput = byId('brush-opacity');
   let project, draft, gesture, frame, previewTimer, panelKey, previewOpacity, saveError;
   let operation;
@@ -155,7 +155,7 @@ export function createStudio(callbacks) {
     brushSize.value = size;
     brushSize.disabled = !hasSize;
     byId('size-value').value = hasSize ? size + ' px' : '—';
-    colorChip.style.setProperty('--chip-color', colorHex({hex: color, alpha: colorAlpha}));
+    colorButton.style.setProperty('--chip-color', colorHex({hex: color, alpha: colorAlpha}));
     opacityInput.value = opacity;
     opacityInput.disabled = !hasOpacity;
     byId('opacity-value').value = hasOpacity ? opacityInput.value + '%' : '—';

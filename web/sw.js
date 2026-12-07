@@ -1,4 +1,4 @@
-const cacheName = 'zukidraw-app-v3';
+const cacheName = 'zukidraw-app-v4';
 const shell = [
   './', './index.html', './style.css', './studio.css', './app.js', './model.js',
   './paint.js', './studio.js', './storage.js', './download.js', './icons.js',
