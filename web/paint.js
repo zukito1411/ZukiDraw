@@ -183,6 +183,7 @@ function paintMark(context, mark) {
 }
 
 function newCanvas(width, height) {
+  if (typeof document === 'undefined') return new OffscreenCanvas(width, height);
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -212,7 +213,7 @@ function fillPaper(canvas, project, transparent) {
 function composite(canvas, layerCanvas, opacity) {
   const context = canvas.getContext('2d');
   context.globalAlpha = opacity;
-  context.drawImage(layerCanvas, 0, 0);
+  context.drawImage(layerCanvas, 0, 0, canvas.width, canvas.height);
   context.globalAlpha = 1;
 }
 
@@ -293,11 +294,10 @@ export class Surface {
     const entry = {image: null};
     this.images.set(raster, entry);
     const region = rasterExtent(raster, project);
-    const options = {
-      resizeWidth: Math.max(1, Math.round(region.width * this.canvas.width / project.width)),
-      resizeHeight: Math.max(1, Math.round(region.height * this.canvas.height / project.height)),
-      resizeQuality: 'high'
-    };
+    const resizeWidth = Math.max(1, Math.round(region.width * this.canvas.width / project.width));
+    const resizeHeight = Math.max(1, Math.round(region.height * this.canvas.height / project.height));
+    const options = resizeWidth !== region.width || resizeHeight !== region.height ?
+      {resizeWidth, resizeHeight, resizeQuality: 'high'} : undefined;
     entry.ready = decodeRaster(raster, options, region).then(image => {
       if (this.images.get(raster) !== entry) {
         image.close();
@@ -377,31 +377,52 @@ export class Surface {
     canvas.getContext('2d').drawImage(this.canvas, 0, 0, canvas.width, canvas.height);
     return canvasBlob(canvas, 'image/png');
   }
+
+  async encodeFromLayers(project, {width, height, mime, transparent, quality}, layers = project.layers) {
+    await this.ready(project);
+    const output = newCanvas(width, height);
+    try {
+      fillPaper(output, project, transparent && mime !== 'image/jpeg');
+      for (const layer of layers) {
+        if (layer.visible && layer.opacity > 0) composite(output, this.layerBitmap(project, layer), layer.opacity);
+      }
+      return await canvasBlob(output, mime, quality);
+    } finally {
+      output.width = output.height = 1;
+    }
+  }
 }
 
-export function canvasBlob(canvas, mime, quality) {
-  return new Promise((resolve, reject) => canvas.toBlob(blob => {
-    if (blob?.type === mime) resolve(blob);
-    else reject(new Error('This device could not create a ' + mime.split('/')[1].toUpperCase() + ' file.'));
-  }, mime, quality));
+export async function canvasBlob(canvas, mime, quality) {
+  const blob = typeof canvas.convertToBlob === 'function' ? await canvas.convertToBlob({type: mime, quality}) :
+    await new Promise(resolve => canvas.toBlob(resolve, mime, quality));
+  if (blob?.type !== mime) throw new Error('This device could not create a ' + mime.split('/')[1].toUpperCase() + ' file.');
+  return blob;
 }
 
-async function compositeArtwork(project, transparent, layers = project.layers) {
-  const output = newCanvas(project.width, project.height);
-  const layerCanvas = newCanvas(project.width, project.height);
+export async function compositeArtwork(project, transparent, layers = project.layers, size = project, progress = () => {}) {
+  const output = newCanvas(size.width, size.height);
+  const layerCanvas = newCanvas(size.width, size.height);
   try {
     fillPaper(output, project, transparent);
-    for (const layer of layers) {
-      if (!layer.visible || layer.opacity === 0 || (!layer.raster && !layer.strokes.length)) continue;
+    const visible = layers.filter(layer => layer.visible && layer.opacity > 0 && (layer.raster || layer.strokes.length));
+    for (const [index, layer] of visible.entries()) {
+      progress(index + 1, visible.length);
       clear(layerCanvas);
-      const context = layerCanvas.getContext('2d');
+      let image;
+      let region;
       if (layer.raster) {
-        const region = rasterExtent(layer.raster, project);
-        const image = await decodeRaster(layer.raster, undefined, region);
-        try { drawLayerRaster(context, image, region); }
-        finally { image.close(); }
+        region = rasterExtent(layer.raster, project);
+        image = await decodeRaster(layer.raster, undefined, region);
       }
-      layer.strokes.forEach(mark => paintMark(context, mark));
+      try {
+        inDocumentSpace(layerCanvas, project, context => {
+          if (image) drawLayerRaster(context, image, region);
+          layer.strokes.forEach(mark => paintMark(context, mark));
+        });
+      } finally {
+        image?.close();
+      }
       composite(output, layerCanvas, layer.opacity);
     }
     return output;
@@ -413,26 +434,42 @@ async function compositeArtwork(project, transparent, layers = project.layers) {
   }
 }
 
-export async function renderArtwork(project, mime, transparent, quality) {
-  const output = await compositeArtwork(project, transparent && mime !== 'image/jpeg');
+export async function encodeComposite(canvas, background, {mime, transparent, quality}) {
+  if (transparent && mime !== 'image/jpeg') return canvasBlob(canvas, mime, quality);
+  const output = newCanvas(canvas.width, canvas.height);
+  try {
+    fillPaper(output, {background}, false);
+    composite(output, canvas, 1);
+    return await canvasBlob(output, mime, quality);
+  } finally {
+    output.width = output.height = 1;
+  }
+}
+
+export async function renderArtwork(project, options, progress = () => {}) {
+  const {mime, transparent, quality} = options;
+  const output = await compositeArtwork(project, transparent && mime !== 'image/jpeg', project.layers, options, progress);
   try { return await canvasBlob(output, mime, quality); }
   finally { output.width = output.height = 1; }
 }
 
-export async function rasterizeLayers(project, layers) {
-  const output = await compositeArtwork(project, true, layers);
-  try {
-    const blob = await canvasBlob(output, 'image/png');
-    const reader = new FileReader();
-    const png = await new Promise((resolve, reject) => {
-      reader.onload = () => resolve(String(reader.result).split(',')[1]);
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(blob);
-    });
-    return {width: project.width, height: project.height, png};
-  } finally {
-    output.width = output.height = 1;
+export async function rasterizeLayers(project, layers, surface) {
+  const {width, height} = project;
+  let blob;
+  if (surface && surface.canvas.width === width && surface.canvas.height === height) {
+    blob = await surface.encodeFromLayers(project, {width, height, mime: 'image/png', transparent: true}, layers);
+  } else {
+    const output = await compositeArtwork(project, true, layers);
+    try { blob = await canvasBlob(output, 'image/png'); }
+    finally { output.width = output.height = 1; }
   }
+  const reader = new FileReader();
+  const png = await new Promise((resolve, reject) => {
+    reader.onload = () => resolve(String(reader.result).split(',')[1]);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+  return {width, height, png};
 }
 
 export async function bucketMark(project, layer, point, settings, color, opacity) {

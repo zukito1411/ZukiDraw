@@ -66,6 +66,41 @@ h1, h2, p { margin: 0; }
 .brand-accent { color: var(--accent); }
 .header-actions { display: flex; gap: 8px; }
 
+#library {
+  --gallery-art: url('./assets/backdrop-studio.webp');
+  --gallery-opacity: .16;
+  --gallery-filter: grayscale(.65);
+  --gallery-blend: multiply;
+  position: relative; isolation: isolate; min-height: 100vh;
+}
+#library::before, #library::after {
+  content: ""; position: absolute; z-index: -1; pointer-events: none;
+  width: min(40vw, 530px); height: min(900px, calc(100% - 64px));
+  background: var(--gallery-art) left top / 100% auto no-repeat;
+  opacity: var(--gallery-opacity); filter: var(--gallery-filter); mix-blend-mode: var(--gallery-blend);
+}
+#library::before {
+  top: 73px; left: 0;
+  mask-image: linear-gradient(90deg, #000 35%, transparent), linear-gradient(180deg, #000 66%, transparent);
+  mask-composite: intersect;
+}
+#library::after {
+  right: 0; bottom: 0; background-position: right bottom;
+  mask-image: linear-gradient(270deg, #000 28%, transparent), linear-gradient(0deg, #000 54%, transparent);
+  mask-composite: intersect;
+}
+[data-theme="manga"] #library { --gallery-art: url('./assets/backdrop-manga.webp'); --gallery-opacity: .12; --gallery-filter: grayscale(1); }
+[data-theme="comics"] #library { --gallery-art: url('./assets/backdrop-manga.webp'); --gallery-opacity: .13; --gallery-filter: sepia(.4); }
+[data-theme="book"] #library { --gallery-art: url('./assets/backdrop-museum.webp'); --gallery-opacity: .18; --gallery-filter: sepia(.75); }
+[data-theme="museum"] #library {
+  --gallery-art: url('./assets/backdrop-museum.webp'); --gallery-opacity: .19;
+  --gallery-filter: grayscale(1) invert(1) sepia(.8); --gallery-blend: screen;
+}
+@media (max-width: 825px) {
+  #library::before, #library::after { width: 70vw; }
+  #library::after { opacity: calc(var(--gallery-opacity) * .8); }
+}
+
 .library-layout {
   display: grid;
   grid-template-columns: minmax(172px, 226px) minmax(0, 1fr);
@@ -262,6 +297,7 @@ dialog::backdrop { background: #141b18aa; backdrop-filter: blur(3px); }
 .dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 4px; }
 .form-error { min-height: 0; color: var(--accent); font-size: 13px; }
 .form-error:empty { display: none; }
+.export-status { font-size: 13px; color: var(--muted); min-height: 1.3em; }
 .modal-list { display: grid; gap: 7px; }
 .modal-list .button { justify-content: flex-start; overflow-wrap: anywhere; }
 .brush-library { display: grid; gap: 15px; }

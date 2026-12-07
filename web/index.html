@@ -13,6 +13,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./studio.css">
+  <link rel="stylesheet" href="./colors.css">
   <script type="module" src="./app.js"></script>
 </head>
 <body data-theme="gallery">
@@ -88,10 +89,12 @@
           </div>
         </div>
         <p id="operation-status" class="operation-status" role="status" hidden></p>
-        <div class="zoom-control" role="group" aria-label="Canvas zoom">
+        <div class="zoom-control" role="group" aria-label="Canvas view">
+          <button class="icon-button" data-studio="rotate-left" aria-label="Rotate canvas left" title="Rotate view left"><i data-icon="rotate-left"></i></button>
           <button class="icon-button" data-studio="zoom-out" aria-label="Zoom out"><i data-icon="minus"></i></button>
-          <button id="zoom-fit" class="fit-button" data-studio="fit" aria-label="Fit canvas" title="Fit canvas">100%</button>
+          <button id="zoom-fit" class="fit-button" data-studio="fit" aria-label="Fit canvas" title="Reset zoom and rotation">100%</button>
           <button class="icon-button" data-studio="zoom-in" aria-label="Zoom in"><i data-icon="plus"></i></button>
+          <button class="icon-button" data-studio="rotate-right" aria-label="Rotate canvas right" title="Rotate view right"><i data-icon="rotate-right"></i></button>
         </div>
       </div>
       <aside id="layers-panel" class="layers-panel" aria-labelledby="layers-title" hidden>
@@ -117,7 +120,7 @@
     </div>
     <footer class="studio-footer">
       <div class="color-tools">
-        <label class="color-chip" title="Custom brush color"><span class="sr-only">Custom brush color</span><input id="brush-color" type="color" value="#272923"></label>
+        <button id="brush-color" class="color-chip checker-color" data-studio="color" aria-label="Color workspace" title="Color workspace"><i></i></button>
         <div id="swatches" class="swatches" role="group" aria-label="Color swatches"></div>
       </div>
       <label class="range-row brush-range">Size <output id="size-value">12 px</output><input id="brush-size" type="range" min="1" max="256" value="12"></label>

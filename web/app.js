@@ -5,8 +5,9 @@ import {
 import {escapeHtml as esc, hydrateIcons, icon} from './icons.js';
 import {openLibrary} from './storage.js';
 import {createStudio} from './studio.js';
-import {renderArtwork, validateArtworkRasters} from './paint.js';
+import {validateArtworkRasters} from './paint.js';
 import {brushLibraryDialog, toolSettingsDialog} from './tools-ui.js';
+import {colorWorkspaceDialog} from './colors-ui.js';
 import {saveFile} from './download.js';
 
 const byId = id => document.getElementById(id);
@@ -141,38 +142,60 @@ function canvasDialog(project = null, preset = PRESETS[0], apply) {
   updateSelection();
 }
 
-function exportDialog(project) {
+function exportDialog(project, encodeImage) {
   const formatOptions = Object.entries(formats).map(([value, format]) => '<option value="' + value + '">' + format.label + '</option>').join('');
+  const sizeFor = ratio => ({
+    width: Math.max(1, Math.round(project.width * ratio)), height: Math.max(1, Math.round(project.height * ratio))
+  });
+  const sizeOptions = [[1, 'Original'], [0.5, '50%'], [0.25, '25%']].map(([ratio, label]) => {
+    const size = sizeFor(ratio);
+    return '<option value="' + ratio + '">' + label + ' · ' + size.width + ' × ' + size.height + ' px</option>';
+  }).join('');
   const form = formDialog('Export artwork',
     '<p class="dialog-copy">' + esc(project.title) + ' · ' + project.width + ' × ' + project.height + ' px</p>' +
     '<label class="field">Format<select name="format" aria-label="Format">' + formatOptions + '</select></label>' +
+    '<label class="field" data-export-size>Image size<select name="size" aria-label="Image size">' + sizeOptions + '</select></label>' +
     '<label class="check-row" data-export-alpha><input type="checkbox" name="alpha"' + (project.transparent ? ' checked' : '') +
     '>Transparent background</label>' +
     '<label class="field" data-export-quality hidden>Quality <output>92%</output><input type="range" name="quality" min="10" max="100" value="92"></label>' +
-    '<p class="dialog-copy" data-export-hint hidden>Editable project files keep your layer stack and drawing data.</p>',
+    '<p class="dialog-copy" data-export-hint hidden>Editable project files keep your layer stack and drawing data.</p>' +
+    '<p class="export-status" data-export-status role="status" hidden></p>',
     'Save file', async currentForm => {
-      const {format, alpha, quality} = currentForm.elements;
+      const {format, alpha, quality, size} = currentForm.elements;
       const extension = format.value;
       const filename = exportName(project.title, extension);
       const {mime} = formats[extension];
       const submit = currentForm.querySelector('[type="submit"]');
-      submit.textContent = 'Preparing…';
+      const status = currentForm.querySelector('[data-export-status]');
+      const options = {
+        mime, transparent: alpha.checked, quality: Number(quality.value) / 100, ...sizeFor(Number(size.value))
+      };
+      const progress = message => {
+        status.hidden = false;
+        status.textContent = message;
+      };
+      submit.textContent = 'Exporting…';
+      for (const control of [format, alpha, quality, size]) control.disabled = true;
+      progress(extension === 'zukidraw' ? 'Preparing editable project…' : 'Preparing image…');
       try {
         await new Promise(resolve => setTimeout(resolve, 0));
         const blob = extension === 'zukidraw' ?
           new Blob([JSON.stringify(artworkFile(project))], {type: mime}) :
-          await renderArtwork(project, mime, alpha.checked, Number(quality.value) / 100);
-        const saved = await saveFile(blob, filename);
+          await encodeImage(project, options, progress);
+        const saved = await saveFile(blob, filename, progress);
         if (saved) notify(window.ZukiFiles ? 'File saved.' : 'Download started.');
         return saved;
       } finally {
         submit.textContent = 'Save file';
+        status.hidden = true;
+        for (const control of [format, alpha, quality, size]) control.disabled = false;
       }
     });
 
   const sync = () => {
     const type = form.elements.format.value;
     form.querySelector('[data-export-alpha]').hidden = type !== 'png' && type !== 'webp';
+    form.querySelector('[data-export-size]').hidden = type === 'zukidraw';
     form.querySelector('[data-export-quality]').hidden = type !== 'webp' && type !== 'jpg';
     form.querySelector('[data-export-hint]').hidden = type !== 'zukidraw';
     form.querySelector('output').value = form.elements.quality.value + '%';
@@ -190,6 +213,7 @@ const studio = createStudio({
   saveTools: value => database.setSettings(value, 'tools'),
   brushLibrary: (...args) => brushLibraryDialog(showDialog, ...args),
   toolSettings: (...args) => toolSettingsDialog(formDialog, ...args),
+  colors: (...args) => colorWorkspaceDialog(showDialog, ...args),
   confirm,
   rename,
   notify

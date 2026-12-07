@@ -1,9 +1,11 @@
-const cacheName = 'zukidraw-app-v2';
+const cacheName = 'zukidraw-app-v3';
 const shell = [
   './', './index.html', './style.css', './studio.css', './app.js', './model.js',
   './paint.js', './studio.js', './storage.js', './download.js', './icons.js',
-  './brushes.js', './fill.js', './tools-ui.js',
-  './manifest.webmanifest', './assets/studio-art.webp', './assets/icon-192.png', './assets/icon-512.png'
+  './brushes.js', './fill.js', './tools-ui.js', './colors.js', './colors-ui.js', './colors.css',
+  './viewport.js', './export.js', './export-worker.js',
+  './manifest.webmanifest', './assets/studio-art.webp', './assets/icon-192.png', './assets/icon-512.png',
+  './assets/backdrop-studio.webp', './assets/backdrop-manga.webp', './assets/backdrop-museum.webp'
 ];
 
 self.addEventListener('install', event => {

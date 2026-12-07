@@ -6,10 +6,11 @@ ZukiDraw is an offline drawing studio and art library for Android phones and tab
 
 - Start from a square, portrait, landscape, phone, A4 or small preset, or enter a width and height from 16 to 4096 pixels.
 - Preview 19 brush profiles in the brush library and save your own variants with size, opacity, smoothing, spacing and pen pressure settings. Tool preferences save on the device.
+- Open the color workspace to pick a hue, saturation and brightness, enter HEX or RGB, adjust alpha, mix two colors, and keep a palette.
 - Use the paint bucket to fill connected areas or matching colors across the canvas. Choose how closely colors must match and sample the active layer or all visible layers. Draw mirrored strokes and filled or outlined shapes, or pick a color directly from the canvas.
-- Pinch to zoom and pan with two fingers, or use the hand tool. Tap the zoom percentage to fit the canvas. Use B for the last brush, E for eraser, G for bucket fill, H for pan, I for the eyedropper, and 0 to fit. Undo and redo with Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z.
+- Pinch to zoom, drag with two fingers to pan, and twist with two fingers to rotate the view. Tap the zoom percentage to fit and straighten it. Use B for the last brush, C for colors, E for eraser, G for bucket fill, H for pan, I for the eyedropper, [ and ] to rotate, and 0 to reset. Undo and redo with Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z.
 - Add up to 12 layers. Name, duplicate, reorder, hide, lock or adjust their opacity. Merge two adjacent layers or all visible layers. Unlock layers before merging. Hidden layers stay separate when merging visible layers, and Undo restores the original layers during the editing session.
-- Export at the original pixel dimensions as PNG, WebP or JPG. PNG and WebP support transparent backgrounds. Save an editable .zukidraw file to keep the layers and strokes intact and import it on another device.
+- Export PNG, WebP or JPG at the original size or make a 50% or 25% copy. PNG and WebP support transparent backgrounds. An editable .zukidraw file keeps the layers and strokes intact and can be imported on another device.
 
 ## Library
 

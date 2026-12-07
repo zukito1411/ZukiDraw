@@ -4,6 +4,9 @@ import {
 } from './model.js';
 import {icon, escapeHtml} from './icons.js';
 import {bucketMark, isShape, rasterizeLayers, Surface} from './paint.js';
+import {colorHex, colorList, parseColor} from './colors.js';
+import {anchoredPan, angleDelta, documentPoint} from './viewport.js';
+import {createImageExporter} from './export.js';
 
 const extraTools = [
   ...SHAPES.map(id => ({id, name: id[0].toUpperCase() + id.slice(1), icon: id})),
@@ -24,25 +27,28 @@ export function createStudio(callbacks) {
     if (error) callbacks.notify('A merged layer could not be displayed.');
     else queueRender();
   });
+  const exporter = createImageExporter(surface);
   const panel = byId('layers-panel');
   const undo = [];
   const redo = [];
   const pointers = new Map();
   const brushSize = byId('brush-size');
-  const colorInput = byId('brush-color');
+  const colorChip = byId('brush-color');
   const opacityInput = byId('brush-opacity');
   let project, draft, gesture, frame, previewTimer, panelKey, previewOpacity, saveError;
   let operation;
   let brush = 'ink';
   let priorBrush = 'ink';
   let color = swatches[0];
+  let colorAlpha = 255;
   let preferences = {
-    options: {}, custom: [], lastBrush: 'ink', color,
+    options: {}, custom: [], lastBrush: 'ink', color, colorAlpha, palette: [], recent: [],
     fill: {tolerance: 12, sampleVisible: true, contiguous: true},
     symmetry: 'off', filled: false
   };
   let space = false;
   let zoom = 1;
+  let rotation = 0;
   let panX = 0;
   let panY = 0;
   let fitScale = 1;
@@ -130,6 +136,15 @@ export function createStudio(callbacks) {
     } : null);
   }
 
+  function showColors() {
+    callbacks.colors({
+      current: {hex: color, alpha: colorAlpha}, palette: preferences.palette, recent: preferences.recent
+    }, next => setColor(next.hex, next.alpha), palette => {
+      preferences.palette = palette;
+      savePreferences();
+    });
+  }
+
   function renderControls() {
     byId('document-title').textContent = project.title;
     byId('document-info').textContent = project.width + ' × ' + project.height + (saveError ? ' · Unsaved' : '');
@@ -140,12 +155,14 @@ export function createStudio(callbacks) {
     brushSize.value = size;
     brushSize.disabled = !hasSize;
     byId('size-value').value = hasSize ? size + ' px' : '—';
-    colorInput.value = color;
+    colorChip.style.setProperty('--chip-color', colorHex({hex: color, alpha: colorAlpha}));
     opacityInput.value = opacity;
     opacityInput.disabled = !hasOpacity;
     byId('opacity-value').value = hasOpacity ? opacityInput.value + '%' : '—';
     root.querySelectorAll('[data-tool]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.tool === brush)));
-    root.querySelectorAll('[data-color]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.color === color)));
+    root.querySelectorAll('[data-color]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.color === color && colorAlpha === 255));
+    });
     root.querySelector('[data-studio="undo"]').disabled = undo.length === 0 || Boolean(operation);
     root.querySelector('[data-studio="redo"]').disabled = redo.length === 0 || Boolean(operation);
     const label = current?.name || extraTools.find(tool => tool.id === brush)?.name || bucketTool.name;
@@ -210,8 +227,9 @@ export function createStudio(callbacks) {
     fitScale = Math.min(roomWidth / project.width, roomHeight / project.height, 3);
     paper.style.width = project.width * fitScale * zoom + 'px';
     paper.style.height = project.height * fitScale * zoom + 'px';
-    paper.style.transform = 'translate(' + panX + 'px,' + (panY - 11) + 'px) translate(-50%, -50%)';
-    byId('zoom-fit').textContent = Math.max(1, Math.round(fitScale * zoom * 100)) + '%';
+    paper.style.transform = 'translate(' + panX + 'px,' + (panY - 11) + 'px) translate(-50%, -50%) rotate(' + rotation + 'rad)';
+    const degrees = Math.round(rotation * 180 / Math.PI);
+    byId('zoom-fit').textContent = Math.max(1, Math.round(fitScale * zoom * 100)) + '%' + (degrees ? ' · ' + degrees + '°' : '');
   }
 
   function render() {
@@ -240,6 +258,7 @@ export function createStudio(callbacks) {
   }
 
   function setProject(next) {
+    exporter.reset();
     project = revise(next);
     const current = project;
     save = callbacks.save(current).then(() => {
@@ -295,10 +314,15 @@ export function createStudio(callbacks) {
     renderControls();
   }
 
-  function setColor(value, persist = true) {
-    color = value.toLowerCase();
+  function setColor(value, alpha = 255) {
+    const next = parseColor(value, alpha);
+    if (!next) return;
+    color = next.hex;
+    colorAlpha = next.alpha;
     preferences.color = color;
-    if (persist) savePreferences();
+    preferences.colorAlpha = colorAlpha;
+    preferences.recent = colorList([next, ...preferences.recent], 12);
+    savePreferences();
     renderControls();
   }
 
@@ -311,36 +335,40 @@ export function createStudio(callbacks) {
 
   function fit() {
     zoom = 1;
+    rotation = 0;
     panX = panY = 0;
     layout();
   }
 
-  function zoomAbout(next, x, y) {
+  function centeredPoint(x, y) {
     const rect = viewport.getBoundingClientRect();
-    const left = x - rect.left - rect.width / 2;
-    const top = y - rect.top - rect.height / 2 + 11;
-    const ratio = next / zoom;
-    panX = left - (left - panX) * ratio;
-    panY = top - (top - panY) * ratio;
+    return {x: x - rect.left - rect.width / 2, y: y - rect.top - rect.height / 2 + 11};
+  }
+
+  function zoomAbout(next, anchor) {
+    const moved = anchoredPan({x: panX, y: panY}, anchor, anchor, next / zoom, 0);
+    panX = moved.x;
+    panY = moved.y;
     zoom = next;
     layout();
   }
 
   function zoomBy(multiplier) {
-    const box = viewport.getBoundingClientRect();
-    zoomAbout(clamp(zoom * multiplier, 0.25, 12), box.left + box.width / 2, box.top + box.height / 2 - 11);
+    zoomAbout(clamp(zoom * multiplier, 0.25, 12), {x: 0, y: 0});
+  }
+
+  function rotateBy(amount) {
+    rotation = angleDelta(rotation + amount, 0);
+    layout();
   }
 
   function pointFrom(event, pressureEnabled = toolOptions().pressure) {
-    const bounds = paper.getBoundingClientRect();
-    const position = (value, origin, span, size) => {
-      const coordinate = clamp((value - origin) * size / span, -MAX_DIMENSION, 2 * MAX_DIMENSION);
-      return Math.round(coordinate * 100) / 100;
-    };
+    const pos = centeredPoint(event.clientX, event.clientY);
+    const point = documentPoint(pos, {x: panX, y: panY}, rotation, fitScale * zoom, project.width, project.height);
+    const rounded = point.map(value => Math.round(clamp(value, -MAX_DIMENSION, 2 * MAX_DIMENSION) * 100) / 100);
     const pressure = pressureEnabled && event.pointerType === 'pen' && event.pressure > 0 ? clamp(event.pressure, 0.08, 1) : 1;
     return [
-      position(event.clientX, bounds.left, bounds.width, project.width),
-      position(event.clientY, bounds.top, bounds.height, project.height),
+      ...rounded,
       Math.round(pressure * 1000) / 1000
     ];
   }
@@ -371,15 +399,25 @@ export function createStudio(callbacks) {
     const y = Math.floor(point[1] * canvas.height / project.height);
     const pixels = canvas.getContext('2d').getImageData(x, y, 1, 1).data;
     if (!pixels[3]) return;
-    setColor('#' + [...pixels.slice(0, 3)].map(channel => channel.toString(16).padStart(2, '0')).join(''));
+    setColor('#' + [...pixels.slice(0, 3)].map(channel => channel.toString(16).padStart(2, '0')).join(''), pixels[3]);
     chooseTool(priorBrush);
   }
 
   function pinchFrame() {
-    const points = [...pointers.values()].filter(point => point.type === 'touch').slice(0, 2);
+    const points = [...pointers.entries()].filter(([, point]) => point.type === 'touch').slice(0, 2);
     if (points.length < 2) return null;
-    const [a, b] = points;
-    return {x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y))};
+    const [[first, a], [second, b]] = points;
+    return {
+      pair: first + ':' + second,
+      center: centeredPoint((a.x + b.x) / 2, (a.y + b.y) / 2),
+      distance: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)),
+      angle: Math.atan2(b.y - a.y, b.x - a.x)
+    };
+  }
+
+  function startPinch(pinch) {
+    cancelDraft();
+    gesture = {...pinch, kind: 'pinch', zoom, rotation, pan: {x: panX, y: panY}};
   }
 
   function pointerDown(event) {
@@ -394,10 +432,9 @@ export function createStudio(callbacks) {
 
     if (type === 'touch' && [...pointers.values()].some(point => point.type === 'touch')) {
       capture();
-      if (gesture?.kind === 'pinch') return;
       const pinch = pinchFrame();
-      cancelDraft();
-      gesture = {...pinch, kind: 'pinch', zoom, panX, panY};
+      if (gesture?.kind === 'pinch' && gesture.pair === pinch.pair) return;
+      startPinch(pinch);
       renderControls();
       return;
     }
@@ -418,23 +455,32 @@ export function createStudio(callbacks) {
       return;
     }
     if (tool === 'picker') {
-      sampleColor(point);
+      if (type === 'touch') {
+        capture();
+        gesture = {kind: 'pick', id, x, y, point};
+      } else sampleColor(point);
       return;
     }
     const layer = activeLayer();
     if (layer.locked || !layer.visible || layer.opacity === 0) {
+      if (type === 'touch') capture();
       callbacks.notify('Select a visible, unlocked layer to draw.');
       return;
     }
     capture();
+    const sourceBrush = recipe(tool);
+    if (!colorAlpha && !sourceBrush?.erase) {
+      callbacks.notify('Raise color alpha to paint.');
+      return;
+    }
     if (tool === 'bucket') {
       gesture = {kind: 'bucket', id, x, y, point};
       return;
     }
     const symmetry = preferences.symmetry;
     const stroke = {
-      brush: recipe(tool)?.base || tool, size: options.size, color,
-      opacity: options.opacity / 100, spacing: options.spacing / 100,
+      brush: sourceBrush?.base || tool, size: options.size, color,
+      opacity: options.opacity / 100 * (sourceBrush?.erase ? 1 : colorAlpha / 255), spacing: options.spacing / 100,
       seed: crypto.getRandomValues(new Uint32Array(1))[0], points: [point]
     };
     if (preferences.filled && isShape(stroke.brush)) stroke.filled = true;
@@ -460,18 +506,21 @@ export function createStudio(callbacks) {
     if (gesture?.kind === 'pinch') {
       const pinch = pinchFrame();
       if (!pinch) return;
-      const bounds = viewport.getBoundingClientRect();
-      const centerX = bounds.left + bounds.width / 2;
-      const centerY = bounds.top + bounds.height / 2 - 11;
+      if (pinch.pair !== gesture.pair) {
+        startPinch(pinch);
+        return;
+      }
       const next = clamp(gesture.zoom * pinch.distance / gesture.distance, 0.25, 12);
-      const ratio = next / gesture.zoom;
-      panX = pinch.x - centerX - ratio * (gesture.x - centerX - gesture.panX);
-      panY = pinch.y - centerY - ratio * (gesture.y - centerY - gesture.panY);
+      const turn = angleDelta(pinch.angle, gesture.angle);
+      const moved = anchoredPan(gesture.pan, gesture.center, pinch.center, next / gesture.zoom, turn);
+      panX = moved.x;
+      panY = moved.y;
       zoom = next;
+      rotation = angleDelta(gesture.rotation + turn, 0);
       layout();
       return;
     }
-    if (gesture?.kind === 'bucket' && gesture.id === event.pointerId) {
+    if ((gesture?.kind === 'bucket' || gesture?.kind === 'pick') && gesture.id === event.pointerId) {
       if (Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) > 12) gesture = null;
       return;
     }
@@ -489,16 +538,22 @@ export function createStudio(callbacks) {
 
   function pointerEnd(event, cancelled = false) {
     if (!pointers.delete(event.pointerId)) return;
+    if (gesture?.kind === 'pick' && gesture.id === event.pointerId && !cancelled) sampleColor(gesture.point);
     if (gesture?.kind === 'bucket' && gesture.id === event.pointerId && !cancelled) {
       const point = gesture.point;
       const layer = activeLayer();
       const fill = {...preferences.fill};
       const fillColor = color;
+      const fillAlpha = colorAlpha / 255;
       const {opacity} = toolOptions('bucket');
       runEdit('Filling area…', async current => {
-        const mark = await bucketMark(current, layer, point, fill, fillColor, opacity / 100);
+        const mark = await bucketMark(current, layer, point, fill, fillColor, opacity / 100 * fillAlpha);
         return editLayer(current, layer.id, {strokes: [...layer.strokes, mark]});
       });
+    }
+    if (gesture?.kind === 'pinch') {
+      const pinch = pinchFrame();
+      if (pinch && pinch.pair !== gesture.pair) startPinch(pinch);
     }
     if (draft?.id === event.pointerId) {
       if (!cancelled) {
@@ -562,7 +617,7 @@ export function createStudio(callbacks) {
     if (!selected.length) return;
     runEdit('Merging layers…', async current => {
       const hasArtwork = selected.some(layer => layer.opacity > 0 && (layer.raster || layer.strokes.length));
-      const raster = hasArtwork ? await rasterizeLayers(current, selected) : null;
+      const raster = hasArtwork ? await rasterizeLayers(current, selected, surface) : null;
       return mergeLayers(current, selected, raster);
     });
   }
@@ -588,11 +643,9 @@ export function createStudio(callbacks) {
     event.preventDefault();
     cancelDraft();
     const shift = clamp(event.deltaY * (event.deltaMode === 1 ? 16 : 1), -220, 220);
-    zoomAbout(clamp(zoom * Math.exp(-shift * 0.003), 0.25, 12), event.clientX, event.clientY);
+    zoomAbout(clamp(zoom * Math.exp(-shift * 0.003), 0.25, 12), centeredPoint(event.clientX, event.clientY));
   }, {passive: false});
   new ResizeObserver(layout).observe(viewport);
-  colorInput.addEventListener('input', () => setColor(colorInput.value, false));
-  colorInput.addEventListener('change', savePreferences);
   brushSize.addEventListener('input', () => {
     setOptions({size: Number(brushSize.value)});
     byId('size-value').value = brushSize.value + ' px';
@@ -625,13 +678,16 @@ export function createStudio(callbacks) {
       case 'undo': step(undo, redo); break;
       case 'redo': step(redo, undo); break;
       case 'document': callbacks.settings(project, change); break;
-      case 'export': callbacks.export(project); break;
+      case 'export': callbacks.export(project, exporter.encode); break;
       case 'brush-library': listBrushes(); break;
       case 'tool-settings': showToolSettings(); break;
       case 'tool': chooseTool(button.dataset.tool); break;
+      case 'color': showColors(); break;
       case 'swatch': setColor(button.dataset.color); break;
       case 'zoom-out': zoomBy(0.8); break;
       case 'zoom-in': zoomBy(1.25); break;
+      case 'rotate-left': rotateBy(-Math.PI / 12); break;
+      case 'rotate-right': rotateBy(Math.PI / 12); break;
       case 'fit': fit(); break;
       case 'layers': setLayers(panel.hidden); break;
       case 'add-layer': addLayer(); break;
@@ -669,6 +725,9 @@ export function createStudio(callbacks) {
       if (key === 'g') chooseTool('bucket');
       if (key === 'h') chooseTool('hand');
       if (key === 'i') chooseTool('picker');
+      if (key === 'c') showColors();
+      if (key === '[') rotateBy(-Math.PI / 12);
+      if (key === ']') rotateBy(Math.PI / 12);
       if (key === '0') fit();
     }
   }
@@ -697,6 +756,8 @@ export function createStudio(callbacks) {
         custom,
         lastBrush: ids.includes(saved.lastBrush) ? saved.lastBrush : 'ink',
         color: /^#[a-f0-9]{6}$/i.test(saved.color) ? saved.color : preferences.color,
+        colorAlpha: Number.isInteger(saved.colorAlpha) ? clamp(saved.colorAlpha, 0, 255) : 255,
+        palette: colorList(saved.palette), recent: colorList(saved.recent, 12),
         fill: {
           tolerance: Number.isInteger(saved.fill?.tolerance) ? clamp(saved.fill.tolerance, 0, 100) : 12,
           sampleVisible: saved.fill?.sampleVisible !== false,
@@ -708,6 +769,7 @@ export function createStudio(callbacks) {
       brush = recipe(preferences.lastBrush) ? preferences.lastBrush : 'ink';
       priorBrush = brush;
       color = preferences.color;
+      colorAlpha = preferences.colorAlpha;
     },
     show(value) {
       project = value;
@@ -731,6 +793,7 @@ export function createStudio(callbacks) {
       return true;
     },
     hide() {
+      exporter.reset();
       clearTimeout(previewTimer);
       cancelGesture();
       cancelAnimationFrame(frame);

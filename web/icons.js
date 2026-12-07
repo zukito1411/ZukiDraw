@@ -15,6 +15,8 @@ const icons = {
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 4H6a2 2 0 0 0-2 2v10"/>',
   trash: '<path d="M4 6h16M10 10v7m4-7v7M6 6l1 14h10l1-14M9 6V3h6v3"/>',
   undo: '<path d="M8 7 3 12l5 5m-5-5h12a5 5 0 0 1 5 5v2"/>',
+  'rotate-left': '<path d="M3 4v6h6m-5 0a8 8 0 1 1 .9 8.3"/>',
+  'rotate-right': '<path d="M21 4v6h-6m5 0a8 8 0 1 0-.9 8.3"/>',
   redo: '<path d="m16 7 5 5-5 5m5-5H9a5 5 0 0 0-5 5v2"/>',
   layers: '<path d="m12 3 9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/>',
   settings: '<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="var(--icon-fill, currentColor)" stroke="none"/><circle cx="15" cy="12" r="2" fill="var(--icon-fill, currentColor)" stroke="none"/><circle cx="10" cy="18" r="2" fill="var(--icon-fill, currentColor)" stroke="none"/>',

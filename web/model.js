@@ -126,7 +126,7 @@ function restoreFill(source) {
   const {x, y, width, height, color, opacity, runs} = source;
   if (!integerWithin(width, 1, MAX_DIMENSION) || !integerWithin(height, 1, MAX_DIMENSION) ||
       !integerWithin(x, 0, MAX_DIMENSION - width) || !integerWithin(y, 0, MAX_DIMENSION - height) ||
-      !colorPattern.test(color) || !numberWithin(opacity, 0.01, 1) || !Array.isArray(runs) ||
+      !colorPattern.test(color) || !numberWithin(opacity, 0, 1) || !Array.isArray(runs) ||
       !runs.length || runs.length % 2 || runs.length > MAX_FILL_RUNS * 2) throw malformed();
   let end = 0;
   for (let index = 0; index < runs.length; index += 2) {
@@ -177,7 +177,7 @@ export function restoreArtwork(raw, collection = '') {
     layer.strokes = source.strokes.map(stroke => {
       if (stroke?.kind === 'fill') return restoreFill(stroke);
       if (!stroke || (!brushProfile(stroke.brush) && !SHAPES.includes(stroke.brush)) || !colorPattern.test(stroke.color) ||
-          !numberWithin(stroke.size, 1, 256) || !numberWithin(stroke.opacity, 0.01, 1) ||
+          !numberWithin(stroke.size, 1, 256) || !numberWithin(stroke.opacity, 0, 1) ||
           !Number.isInteger(stroke.seed) || stroke.seed < 0 || stroke.seed > 0xffffffff ||
           !Array.isArray(stroke.points) || !stroke.points.length) throw malformed();
       points += stroke.points.length;

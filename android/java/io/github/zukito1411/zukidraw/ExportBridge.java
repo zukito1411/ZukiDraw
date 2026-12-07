@@ -17,7 +17,7 @@ import org.json.JSONObject;
 
 public final class ExportBridge {
     private static final int MAX_BYTES = 80 * 1024 * 1024;
-    private static final int MAX_CHUNK = 180 * 1024;
+    private static final int MAX_CHUNK = 360 * 1024;
     private final MainActivity activity;
     private final WebView web;
     private final ExecutorService writer = Executors.newSingleThreadExecutor();
