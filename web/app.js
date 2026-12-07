@@ -559,7 +559,7 @@ window.zukiBack = () => {
     return true;
   }
   if (studio.isOpen()) {
-    if (!studio.cancelSelection() && !studio.closeLayerPanel()) closeStudio();
+    if (!studio.cancelSelection() && !studio.restoreToolbars() && !studio.closeLayerPanel()) closeStudio();
     return true;
   }
   if (filter !== 'all') { selectCollection('all'); return true; }

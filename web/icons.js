@@ -39,6 +39,7 @@ const icons = {
   rectangle: '<rect x="4" y="6" width="16" height="12" rx="1"/>',
   ellipse: '<ellipse cx="12" cy="12" rx="9" ry="6"/>',
   expand: '<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>',
+  collapse: '<path d="M4 9h5V4m11 5h-5V4M4 15h5v5m11-5h-5v5"/>',
   minus: '<path d="M5 12h14"/>',
   eye: '<path d="M3 12s3-6 9-6 9 6 9 6-3 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2"/>',
   hide: '<path d="m4 4 16 16M3 12s3-6 9-6 9 6 9 6a15 15 0 0 1-3 4m-4 1.8a9 9 0 0 1-2 .2c-6 0-9-6-9-6"/>',

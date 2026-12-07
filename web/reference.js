@@ -23,7 +23,7 @@ export function createReferencePanel() {
   });
   label.addEventListener('lostpointercapture', () => { drag = null; });
   const resize = new ResizeObserver(() => {
-    if (!panel.hidden && panel.style.left) position(panel.offsetLeft, panel.offsetTop);
+    if (panel.offsetWidth && panel.style.left) position(panel.offsetLeft, panel.offsetTop);
   });
   resize.observe(stage);
   resize.observe(panel);

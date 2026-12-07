@@ -30,7 +30,9 @@ const selectionToolNames = new Map([
 export function createStudio(callbacks) {
   const root = byId('studio');
   const viewport = byId('viewport');
+  const stage = byId('canvas-stage');
   const paper = byId('paper');
+  const canvasOnlyButton = byId('canvas-only-button');
   const grid = byId('canvas-grid');
   const gridButton = root.querySelector('[data-studio="grid"]');
   const surface = new Surface(byId('canvas'), error => {
@@ -67,6 +69,7 @@ export function createStudio(callbacks) {
   let panX = 0;
   let panY = 0;
   let fitScale = 1;
+  let canvasCenter = {x: 0, y: 0};
   let save = Promise.resolve();
 
   const selection = createSelectionTools({
@@ -287,17 +290,55 @@ export function createStudio(callbacks) {
     layout();
   }
 
-  function layout() {
+  function setCanvasOnly(enabled) {
+    if (root.hasAttribute('data-canvas-only') === enabled) return;
+    const view = zoom !== 1 || rotation || panX || panY
+      ? {x: canvasCenter.x + panX, y: canvasCenter.y + panY, scale: fitScale * zoom}
+      : null;
+    const focused = document.activeElement;
+    const label = enabled ? 'Show tools' : 'Hide tools';
+    root.toggleAttribute('data-canvas-only', enabled);
+    canvasOnlyButton.setAttribute('aria-label', label);
+    canvasOnlyButton.title = label + ' (F)';
+    canvasOnlyButton.querySelector('span').textContent = label;
+    canvasOnlyButton.querySelector('i').innerHTML = icon(enabled ? 'collapse' : 'expand');
+    if (root.contains(focused) && !focused.getClientRects().length) {
+      canvasOnlyButton.focus({preventScroll: true});
+    }
+    hideSizePreview();
+    layout(view);
+  }
+
+  function restoreToolbars() {
+    if (!root.hasAttribute('data-canvas-only')) return false;
+    setCanvasOnly(false);
+    return true;
+  }
+
+  function layout(view) {
     if (!project || root.hidden) return;
-    const {clientWidth: width, clientHeight: height} = viewport;
+    const {left, top, width, height} = stage.getBoundingClientRect();
     if (!width || !height) return;
-    const roomWidth = Math.max(1, width - 28);
-    const roomHeight = Math.max(1, height - 54);
+    const canvasOnly = root.hasAttribute('data-canvas-only');
+    const viewportRect = viewport.getBoundingClientRect();
+    canvasCenter = {
+      x: left - viewportRect.left + width / 2,
+      y: top - viewportRect.top + height / 2
+    };
+    const roomWidth = Math.max(1, width - (canvasOnly ? 16 : 28));
+    const roomHeight = Math.max(1, height - (canvasOnly ? 16 : 24));
     fitScale = Math.min(roomWidth / project.width, roomHeight / project.height, 3);
+    if (view) {
+      zoom = clamp(view.scale / fitScale, 0.25, 12);
+      panX = view.x - canvasCenter.x;
+      panY = view.y - canvasCenter.y;
+    }
     const scale = fitScale * zoom;
+    viewport.style.setProperty('--canvas-center-x', canvasCenter.x + 'px');
+    viewport.style.setProperty('--canvas-center-y', canvasCenter.y + 'px');
     paper.style.width = project.width * scale + 'px';
     paper.style.height = project.height * scale + 'px';
-    paper.style.transform = 'translate(' + panX + 'px,' + (panY - 11) + 'px) translate(-50%, -50%) rotate(' + rotation + 'rad)';
+    paper.style.transform = 'translate(' + panX + 'px,' + panY + 'px) translate(-50%, -50%) rotate(' + rotation + 'rad)';
     // Use whole canvas pixels and skip every other line if the grid gets too dense.
     const gridCell = 2 ** Math.ceil(Math.log2(Math.max(project.width / 24, project.height / 24, 8 / scale)));
     paper.style.setProperty('--grid-spacing', gridCell * scale + 'px');
@@ -432,7 +473,7 @@ export function createStudio(callbacks) {
 
   function centeredPoint(x, y) {
     const rect = viewport.getBoundingClientRect();
-    return {x: x - rect.left - rect.width / 2, y: y - rect.top - rect.height / 2 + 11};
+    return {x: x - rect.left - canvasCenter.x, y: y - rect.top - canvasCenter.y};
   }
 
   function zoomAbout(next, anchor) {
@@ -791,7 +832,9 @@ export function createStudio(callbacks) {
     const shift = clamp(event.deltaY * (event.deltaMode === 1 ? 16 : 1), -220, 220);
     zoomAbout(clamp(zoom * Math.exp(-shift * 0.003), 0.25, 12), centeredPoint(event.clientX, event.clientY));
   }, {passive: false});
-  new ResizeObserver(layout).observe(viewport);
+  const resize = new ResizeObserver(() => layout());
+  resize.observe(viewport);
+  resize.observe(stage);
   brushSize.addEventListener('pointerdown', event => {
     if (sizePointer !== undefined || event.button !== 0 || brushSize.disabled) return;
     sizePointer = event.pointerId;
@@ -830,6 +873,10 @@ export function createStudio(callbacks) {
     const button = event.target.closest('[data-studio]');
     if (!button || !project || operation) return;
     const action = button.dataset.studio;
+    if (action === 'canvas-only') {
+      if (!pointers.size) setCanvasOnly(!root.hasAttribute('data-canvas-only'));
+      return;
+    }
     if (action === 'selection' || gesture?.kind === 'selection') cancelGesture();
     if (selectAction(action)) return;
     if (selection.editing && !viewActions.includes(action)) return;
@@ -884,6 +931,10 @@ export function createStudio(callbacks) {
       selection.cancel();
       return;
     }
+    if (key === 'escape' && !pointers.size && restoreToolbars()) {
+      event.preventDefault();
+      return;
+    }
     if (event.target.matches('input, select, textarea, [contenteditable]')) return;
     const command = event.ctrlKey || event.metaKey;
     if ((command ? ['c', 'x', 'v'] : ['delete', 'backspace', 'enter']).includes(key) &&
@@ -901,6 +952,9 @@ export function createStudio(callbacks) {
       else if (key === 'y' || event.shiftKey) step(redo, undo);
       else step(undo, redo);
     } else if (!command && !event.altKey) {
+      if (key === 'f' && !event.repeat && !pointers.size) {
+        setCanvasOnly(!root.hasAttribute('data-canvas-only'));
+      }
       if (key === '[') rotateBy(-Math.PI / 12);
       if (key === ']') rotateBy(Math.PI / 12);
       if (key === '0') fit();
@@ -966,6 +1020,7 @@ export function createStudio(callbacks) {
       previewOpacity = undefined;
       surface.reset();
       root.hidden = false;
+      restoreToolbars();
       setLayers(false);
       fit();
       renderControls();
@@ -1003,6 +1058,7 @@ export function createStudio(callbacks) {
       setLayers(false);
       return true;
     },
+    restoreToolbars,
     isOpen: () => Boolean(project)
   };
 }

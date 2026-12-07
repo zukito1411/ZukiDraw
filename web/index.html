@@ -68,6 +68,21 @@
   </section>
 
   <section id="studio" class="studio" aria-label="Drawing editor" hidden>
+    <div id="viewport" class="viewport" aria-label="Canvas area">
+      <div id="paper" class="paper">
+        <canvas id="canvas" role="img" aria-label="Drawing canvas"></canvas>
+        <div id="canvas-grid" class="canvas-grid" aria-hidden="true" hidden></div>
+        <span class="mirror-guide vertical-guide" aria-hidden="true"></span>
+        <span class="mirror-guide horizontal-guide" aria-hidden="true"></span>
+        <svg id="selection-overlay" class="selection-overlay" aria-hidden="true" hidden>
+          <path id="selection-shadow" vector-effect="non-scaling-stroke"></path>
+          <path id="selection-outline" vector-effect="non-scaling-stroke"></path>
+          <circle vector-effect="non-scaling-stroke"></circle><circle vector-effect="non-scaling-stroke"></circle>
+          <circle vector-effect="non-scaling-stroke"></circle><circle vector-effect="non-scaling-stroke"></circle>
+        </svg>
+      </div>
+      <div id="brush-size-preview" class="brush-size-ring canvas-size-preview" aria-hidden="true" hidden></div>
+    </div>
     <header class="studio-header">
       <button class="icon-button" data-studio="back" aria-label="Back to artwork" title="Back to artwork"><i data-icon="back"></i></button>
       <button class="document-title" data-studio="document" title="Canvas settings"><span id="document-title">Untitled</span><span id="document-info"></span></button>
@@ -76,12 +91,15 @@
         <button class="icon-button" data-studio="redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)"><i data-icon="redo"></i></button>
         <button class="icon-button" data-studio="layers" aria-label="Layers" title="Layers" aria-controls="layers-panel" aria-expanded="false"><i data-icon="layers"></i></button>
         <button class="button primary export-button" data-studio="export" aria-label="Export artwork"><i data-icon="download"></i><span>Export</span></button>
+        <button id="canvas-only-button" class="button quiet canvas-only-button" data-studio="canvas-only"
+          aria-label="Hide tools" aria-keyshortcuts="F" aria-controls="tool-rail canvas-tools brush-controls canvas-view"
+          title="Hide tools (F)"><i data-icon="expand"></i><span>Hide tools</span></button>
       </div>
     </header>
     <div class="studio-body">
       <div id="tool-rail" class="tool-rail" role="group" aria-label="Brushes and drawing tools"></div>
       <div class="studio-canvas-area">
-        <div class="canvas-tools" role="group" aria-label="Canvas tools">
+        <div id="canvas-tools" class="canvas-tools" role="group" aria-label="Canvas tools">
           <button class="button quiet" data-studio="selection" aria-pressed="false"><i data-icon="select"></i>Select</button>
           <button class="button quiet" data-studio="transform" hidden><i data-icon="expand"></i>Transform</button>
           <button class="button quiet" data-studio="grid" aria-pressed="false" title="Toggle canvas grid"><i data-icon="collection"></i>Grid</button>
@@ -114,22 +132,7 @@
             <button class="button primary" data-studio="apply-transform">Apply transform</button>
           </div>
         </div>
-        <div class="canvas-stage">
-          <div id="viewport" class="viewport" aria-label="Canvas area">
-            <div id="paper" class="paper">
-              <canvas id="canvas" role="img" aria-label="Drawing canvas"></canvas>
-              <div id="canvas-grid" class="canvas-grid" aria-hidden="true" hidden></div>
-              <span class="mirror-guide vertical-guide" aria-hidden="true"></span>
-              <span class="mirror-guide horizontal-guide" aria-hidden="true"></span>
-              <svg id="selection-overlay" class="selection-overlay" aria-hidden="true" hidden>
-                <path id="selection-shadow" vector-effect="non-scaling-stroke"></path>
-                <path id="selection-outline" vector-effect="non-scaling-stroke"></path>
-                <circle vector-effect="non-scaling-stroke"></circle><circle vector-effect="non-scaling-stroke"></circle>
-                <circle vector-effect="non-scaling-stroke"></circle><circle vector-effect="non-scaling-stroke"></circle>
-              </svg>
-            </div>
-            <div id="brush-size-preview" class="brush-size-ring canvas-size-preview" aria-hidden="true" hidden></div>
-          </div>
+        <div id="canvas-stage" class="canvas-stage">
           <aside id="pinned-reference" class="pinned-reference" aria-label="Pinned reference" hidden>
             <div class="reference-head">
               <span id="reference-name" title="Drag to move the reference"></span>
@@ -139,7 +142,7 @@
           </aside>
           <p id="operation-status" class="operation-status" role="status" hidden></p>
           <p id="tool-feedback" class="tool-feedback" role="status"></p>
-          <div class="zoom-control" role="group" aria-label="Canvas view">
+          <div id="canvas-view" class="zoom-control" role="group" aria-label="Canvas view">
             <button class="icon-button" data-studio="rotate-left" aria-label="Rotate canvas left" title="Rotate view left"><i data-icon="rotate-left"></i></button>
             <button class="icon-button" data-studio="zoom-out" aria-label="Zoom out"><i data-icon="minus"></i></button>
             <button id="zoom-fit" class="fit-button" data-studio="fit" aria-label="Fit canvas" title="Reset zoom and rotation">100%</button>
@@ -169,7 +172,7 @@
         </div>
       </aside>
     </div>
-    <footer class="studio-footer">
+    <footer id="brush-controls" class="studio-footer">
       <div class="color-tools">
         <button id="brush-color" class="button color-edit-button" data-studio="color" aria-haspopup="dialog" aria-controls="app-dialog">
           <span class="color-edit-preview checker-color" aria-hidden="true"></span>
