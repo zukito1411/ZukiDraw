@@ -26,7 +26,8 @@ mkdir -p "$intermediate/classes" "$intermediate/dex"
   -A web -o "$intermediate/app.apk" "$intermediate/resources.zip"
 
 mapfile -d '' -t sources < <(find android/java -type f -name '*.java' -print0)
-javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$platform" -d "$intermediate/classes" "${sources[@]}"
+# Keep javac's Java 8 runtime types available for lambda bytecode. D8 desugars it for Android.
+javac --release 8 -encoding UTF-8 -classpath "$platform" -d "$intermediate/classes" "${sources[@]}"
 mapfile -d '' -t classes < <(find "$intermediate/classes" -type f -name '*.class' -print0)
 "$tools/d8" --release --min-api 24 --lib "$platform" --output "$intermediate/dex" "${classes[@]}"
 zip -j -q "$intermediate/app.apk" "$intermediate/dex/classes.dex"
